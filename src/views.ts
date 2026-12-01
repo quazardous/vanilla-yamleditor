@@ -31,6 +31,11 @@ export const defaultViewLabels: YamlViewLabels = {
   secretHide: 'Hide',
   secretReveal: 'Show the current value',
   secretRevealFailed: 'The value could not be shown',
+  secretSet: 'set',
+  secretReplace: 'Replace',
+  secretCancel: 'Cancel',
+  secretNew: 'New value (unchanged if empty)',
+  secretWillReplace: 'Will replace the current secret',
   secretText: 'A secret: click to select it, then type to replace it',
   unparsable: (n) => `The document does not parse (${n === 1 ? '1 syntax error' : `${n} syntax errors`}): fix it in the text`,
 }

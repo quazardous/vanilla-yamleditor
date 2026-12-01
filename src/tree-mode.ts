@@ -31,6 +31,15 @@ export interface TreeLabels {
   /** Show a secret's current value (canReveal). */
   secretReveal: string
   secretRevealFailed: string
+  /** A secret that holds a value: its state, next to the mask. */
+  secretSet: string
+  /** Replace a set secret, and give up replacing it. */
+  secretReplace: string
+  secretCancel: string
+  /** The input of a secret being replaced. */
+  secretNew: string
+  /** Under it, once a value is typed. */
+  secretWillReplace: string
 }
 
 export type TreeVariant = 'tree' | 'form'
@@ -106,6 +115,8 @@ export class TreeMode {
   private open = new Map<string, boolean>()
   /** What the user typed in secret fields, by path key: shown again (masked) while the document holds it. */
   private secretTyped = new Map<string, string>()
+  /** Secrets being replaced, by path key: the value the document held when Replace was clicked (put back by Cancel). */
+  private secretReplace = new Map<string, unknown>()
   /** The timers of revealed secrets, cleared on every redraw. */
   private timers = new Set<ReturnType<typeof setTimeout>>()
 
@@ -295,8 +306,8 @@ export class TreeMode {
       // Before the remove button, which sits at the end of the line
       if (comment) head.insertBefore(el('span', 'vye-comment', {}, comment.split('\n').map((line) => `# ${line}`).join(' ')), head.querySelector('.vye-remove'))
     } else {
-      // A masked secret: its x-placeholder moves from the input to the help
-      const note = isSecret(schema) && !collection && schema!['x-placeholder'] && this.ctx.secretMask(value, path) ? translate(schema!['x-placeholder']) : null
+      // A set secret: its x-placeholder goes to the help (the input shows another one, or none)
+      const note = isSecret(schema) && !collection && schema!['x-placeholder'] && !(value === null || value === undefined || value === '') ? translate(schema!['x-placeholder']) : null
       const hint = [schema?.description ? translate(schema.description) : null, note, comment].filter(Boolean).join(' — ')
       if (hint) row.appendChild(el('div', 'vye-hint', {}, hint))
     }
@@ -397,11 +408,12 @@ export class TreeMode {
   }
 
   /**
-   * A secret: a masked input that starts empty (the value in place is never
-   * put in it); left empty, the document does not change. Its button shows or
-   * hides what the user typed or, on an empty field and with `reveal`, fetches
-   * the current value and shows it in this field only, read only, for a while.
-   * A revealed value is never written to the document.
+   * A secret. Set (the document holds a value): a line that reads as a value,
+   * a lock and the mask (never the value), its state, a button to see the
+   * current value (`reveal`, read only, for a while, never written to the
+   * document) and one to replace it. Replacing, or empty: a masked input that
+   * starts empty; left empty, the document does not change. Cancel puts the
+   * value back.
    */
   private renderSecret(value: unknown, path: YamlPath, schema: JsonSchema, readOnly: boolean): HTMLElement {
     const { labels, translate, reveal } = this.ctx
@@ -409,79 +421,133 @@ export class TreeMode {
     // The user's own typing, while the document still holds it
     const mine = this.secretTyped.get(id)
     if (mine !== undefined && mine !== value) this.secretTyped.delete(id)
+    // A replacement the document no longer matches (changed elsewhere): over
+    if (this.secretReplace.has(id) && value !== this.secretReplace.get(id) && !this.secretTyped.has(id)) this.secretReplace.delete(id)
     const hint = schema['x-placeholder'] ?? schema.description
     const help = hint ? translate(hint) : labels.secretPlaceholder
-    // A value is there: a mask says so (the host's, else fixed dots), the help goes to the tooltip
-    const mask = this.ctx.secretMask(value, path)
-    const input = el('input', 'vye-input vye-string vye-secret-input', {
-      type: 'password',
-      autocomplete: 'new-password',
-      spellcheck: 'false',
-      disabled: readOnly,
-      placeholder: mask ?? help,
-      title: mask ? help : undefined,
-      'data-role': 'value',
-    })
-    input.value = this.secretTyped.get(id) ?? ''
-    input.addEventListener('change', () => {
-      if (input.readOnly || input.value === '') return
-      this.secretTyped.set(id, input.value)
-      this.ctx.edit((t) => setValue(t, path, input.value))
-    })
-    const wrap = el('span', `vye-secret${mask ? ' vye-secret-set' : ''}`, { 'data-secret': mask ? 'set' : 'empty' })
-    wrap.appendChild(this.ctx.variant === 'form' ? input : this.fitSecret(input))
+    const isSet = !(value === null || value === undefined || value === '')
+    const wrap = el('span', 'vye-secret')
+    // tree: the help as the tooltip (the form shows it under the field)
+    if (this.ctx.variant === 'tree' && hint) wrap.title = help
 
-    const btn = el('button', 'vye-secret-toggle', { type: 'button', 'data-role': 'secret-toggle', 'aria-pressed': 'false' }, '👁')
-    let revealed = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const label = () => {
-      const text = revealed || input.type === 'text' ? labels.secretHide : input.value === '' && reveal ? labels.secretReveal : labels.secretShow
-      btn.title = text
-      btn.setAttribute('aria-label', text)
-      btn.setAttribute('aria-pressed', String(revealed || input.type === 'text'))
-      btn.disabled = !revealed && input.value === '' && !reveal
+    const button = (cls: string, role: string, text: string, title: string) =>
+      el('button', cls, { type: 'button', 'data-role': role, title, 'aria-label': title }, text)
+
+    const drawSet = () => {
+      wrap.replaceChildren()
+      wrap.className = 'vye-secret vye-secret-set'
+      wrap.dataset.secret = 'set'
+      const mask = this.ctx.secretMask(value, path)
+      const shown = el('span', 'vye-secret-shown', { 'data-role': 'secret-shown' }, mask ? `🔒 ${mask}` : '🔒')
+      wrap.append(shown, el('span', 'vye-secret-state', { 'data-role': 'secret-state' }, labels.secretSet))
+      if (reveal) {
+        const btn = button('vye-secret-toggle', 'secret-toggle', '👁', labels.secretReveal)
+        btn.setAttribute('aria-pressed', 'false')
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const hide = () => {
+          if (timer) clearTimeout(timer), this.timers.delete(timer)
+          timer = undefined
+          shown.textContent = mask ? `🔒 ${mask}` : '🔒'
+          wrap.classList.remove('vye-secret-revealed')
+          btn.title = labels.secretReveal
+          btn.setAttribute('aria-label', labels.secretReveal)
+          btn.setAttribute('aria-pressed', 'false')
+        }
+        btn.addEventListener('click', async () => {
+          if (timer) return hide()
+          btn.disabled = true
+          let secret: string
+          try {
+            secret = await reveal.fetch(path)
+          } catch {
+            btn.disabled = false
+            btn.title = labels.secretRevealFailed
+            return
+          }
+          btn.disabled = false
+          // Redrawn meanwhile: this line is gone
+          if (!btn.isConnected) return
+          reveal.onReveal?.(path)
+          shown.textContent = secret
+          wrap.classList.add('vye-secret-revealed')
+          btn.title = labels.secretHide
+          btn.setAttribute('aria-label', labels.secretHide)
+          btn.setAttribute('aria-pressed', 'true')
+          timer = setTimeout(hide, reveal.timeout)
+          this.timers.add(timer)
+        })
+        wrap.appendChild(btn)
+      }
+      if (!readOnly) {
+        const replace = button('vye-secret-action', 'secret-replace', labels.secretReplace, labels.secretReplace)
+        replace.addEventListener('click', () => {
+          this.secretReplace.set(id, value)
+          drawInput(true)
+        })
+        wrap.appendChild(replace)
+      }
     }
-    const hide = () => {
-      if (timer) clearTimeout(timer), this.timers.delete(timer)
-      timer = undefined
-      revealed = false
-      input.readOnly = false
-      input.value = ''
-      input.type = 'password'
-      wrap.classList.remove('vye-secret-revealed')
-      label()
-    }
-    btn.addEventListener('click', async () => {
-      if (revealed) return hide()
-      if (input.value !== '') {
+
+    const drawInput = (focus = false) => {
+      wrap.replaceChildren()
+      const replacing = this.secretReplace.has(id)
+      wrap.className = `vye-secret${replacing ? ' vye-secret-replacing' : ''}`
+      wrap.dataset.secret = replacing ? 'replacing' : isSet ? 'set' : 'empty'
+      const input = el('input', 'vye-input vye-string vye-secret-input', {
+        type: 'password',
+        autocomplete: 'new-password',
+        spellcheck: 'false',
+        disabled: readOnly,
+        placeholder: replacing ? labels.secretNew : help,
+        'data-role': 'value',
+      })
+      input.value = this.secretTyped.get(id) ?? ''
+      input.addEventListener('change', () => {
+        if (input.value === '') return
+        this.secretTyped.set(id, input.value)
+        this.ctx.edit((t) => setValue(t, path, input.value))
+      })
+      wrap.appendChild(this.ctx.variant === 'form' ? input : this.fitSecret(input))
+
+      const btn = button('vye-secret-toggle', 'secret-toggle', '👁', labels.secretShow)
+      const label = () => {
+        const text = input.type === 'text' ? labels.secretHide : labels.secretShow
+        btn.title = text
+        btn.setAttribute('aria-label', text)
+        btn.setAttribute('aria-pressed', String(input.type === 'text'))
+        btn.disabled = input.value === ''
+      }
+      btn.addEventListener('click', () => {
         input.type = input.type === 'password' ? 'text' : 'password'
-        return label()
+        label()
+      })
+      if (!readOnly) wrap.appendChild(btn)
+
+      if (replacing) {
+        const cancel = button('vye-secret-action', 'secret-cancel', labels.secretCancel, labels.secretCancel)
+        cancel.addEventListener('click', () => {
+          const original = this.secretReplace.get(id)
+          this.secretReplace.delete(id)
+          this.secretTyped.delete(id)
+          // The value typed is in the document: put the one before back (the redraw follows)
+          if (original !== value) this.ctx.edit((t) => setValue(t, path, original))
+          else drawSet()
+        })
+        wrap.appendChild(cancel)
+        const note = el('span', 'vye-secret-note', { 'data-role': 'secret-note' }, labels.secretWillReplace)
+        wrap.appendChild(note)
+        const update = () => (note.hidden = input.value === '')
+        input.addEventListener('input', update)
+        update()
       }
-      if (!reveal) return
-      btn.disabled = true
-      let secret: string
-      try {
-        secret = await reveal.fetch(path)
-      } catch {
-        btn.disabled = false
-        btn.title = labels.secretRevealFailed
-        return
-      }
-      // Redrawn meanwhile: this field is gone
-      if (!input.isConnected) return
-      reveal.onReveal?.(path)
-      revealed = true
-      input.readOnly = true
-      input.type = 'text'
-      input.value = secret
-      wrap.classList.add('vye-secret-revealed')
-      timer = setTimeout(hide, reveal.timeout)
-      this.timers.add(timer)
+      input.addEventListener('input', label)
       label()
-    })
-    input.addEventListener('input', label)
-    label()
-    if (!readOnly || reveal) wrap.appendChild(btn)
+      if (focus) input.focus()
+    }
+
+    // Set and not being replaced: the line; typed here (the document holds what the user typed): the input
+    if (isSet && !this.secretReplace.has(id) && !this.secretTyped.has(id)) drawSet()
+    else drawInput()
     return wrap
   }
 

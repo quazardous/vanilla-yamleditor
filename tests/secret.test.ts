@@ -93,36 +93,34 @@ describe('secret masks', () => {
   })
 })
 
+const shown = (target: HTMLElement, path: string) => target.querySelector<HTMLElement>(`[data-path="${path}"] [data-role="secret-shown"]`)
+const role = (target: HTMLElement, path: string, r: string) => target.querySelector<HTMLButtonElement>(`[data-path="${path}"] [data-role="${r}"]`)
+const state = (target: HTMLElement, path: string) => target.querySelector(`[data-path="${path}"] [data-secret]`)!.getAttribute('data-secret')
+
 describe('a secret field', () => {
-  it('is a masked input that starts empty, whatever the document holds', () => {
+  it('set: a line with the lock, the mask and its state, never the value, nor an input', () => {
     const { target } = mount()
-    const token = field(target, 'api.token')
-    expect(token.type).toBe('password')
-    expect(token.value).toBe('')
-    expect(token.getAttribute('autocomplete')).toBe('new-password')
-    // A value is there: fixed dots say so, the help moves to the tooltip and the form's help
-    expect(token.placeholder).toBe('••••••••')
-    expect(token.title).toBe('set on 2026-11-20; unchanged if empty')
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 ••••••••')
+    expect(role(target, 'api.token', 'secret-state')!.textContent).toBe('set')
+    expect(state(target, 'api.token')).toBe('set')
+    expect(target.querySelector('[data-path="api.token"] input')).toBeNull()
+    // The form's help keeps the x-placeholder
     expect(target.querySelector('[data-path="api.token"] .vye-hint')!.textContent).toContain('set on 2026-11-20; unchanged if empty')
-    expect(target.querySelector('[data-path="api.token"] [data-secret]')!.getAttribute('data-secret')).toBe('set')
-    // writeOnly too
-    const secret = field(target, 'api.client_secret')
-    expect(secret.type).toBe('password')
-    expect(secret.value).toBe('')
-    expect(secret.placeholder).toBe('••••••••')
-    expect(secret.title).toBe('The client secret')
-    // The value in place is nowhere in the form
+    expect(shown(target, 'api.client_secret')!.textContent).toBe('🔒 ••••••••')
     expect(target.querySelector('.vye-tree')!.innerHTML).not.toContain('s3cr3t-old')
     // An ordinary field stays in clear
     expect(field(target, 'api.url').type).toBe('text')
   })
 
-  it('an empty secret shows its help, the default one when the schema gives none', () => {
+  it('empty: a masked input that starts empty, with its help, the default one when the schema gives none', () => {
     const schema: JsonSchema = { type: 'object', properties: { pw: { type: 'string', format: 'password' }, key: { type: 'string', writeOnly: true, 'x-placeholder': 'not set yet' } } }
     const { target } = mount({ schema, content: 'pw:\nkey: ""\n' })
+    expect(field(target, 'pw').type).toBe('password')
+    expect(field(target, 'pw').getAttribute('autocomplete')).toBe('new-password')
     expect(field(target, 'pw').placeholder).toBe('Unchanged if left empty')
     expect(field(target, 'key').placeholder).toBe('not set yet')
-    expect(target.querySelector('[data-path="pw"] [data-secret]')!.getAttribute('data-secret')).toBe('empty')
+    expect(state(target, 'pw')).toBe('empty')
+    expect(role(target, 'pw', 'secret-replace')).toBeNull()
   })
 
   it('takes the host mask: an API key shows its prefix, never the rest', () => {
@@ -132,25 +130,25 @@ describe('a secret field', () => {
       return `${prefix}••••••••`
     }
     const { target } = mount({ content: 'api:\n  token: foo-a1b2c3d4\n  client_secret: plain\n', secretMask })
-    expect(field(target, 'api.token').placeholder).toBe('foo-••••••••')
-    expect(field(target, 'api.client_secret').placeholder).toBe('••••••••')
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 foo-••••••••')
+    expect(shown(target, 'api.client_secret')!.textContent).toBe('🔒 ••••••••')
     expect(target.querySelector('.vye-tree')!.innerHTML).not.toContain('a1b2c3d4')
   })
 
   it('takes a built-in mask by name, or masks by path', () => {
     const content = 'api:\n  url: u\n  token: foo-a1b2c3d4\n  client_secret: sk_live_9f8e7d6c5b4a\n'
     let { target } = mount({ content, secretMask: 'api' })
-    expect(field(target, 'api.token').placeholder).toBe('foo-••••••••')
-    expect(field(target, 'api.client_secret').placeholder).toBe('sk_live_••••••••')
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 foo-••••••••')
+    expect(shown(target, 'api.client_secret')!.textContent).toBe('🔒 sk_live_••••••••')
     editor!.destroy()
     ;({ target } = mount({ content, secretMask: { 'api.token': 'api', 'api.*': 'none' } }))
-    expect(field(target, 'api.token').placeholder).toBe('foo-••••••••')
-    // 'none': no mask, the help shows
-    expect(field(target, 'api.client_secret').placeholder).toBe('The client secret')
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 foo-••••••••')
+    // 'none': the lock alone, still set
+    expect(shown(target, 'api.client_secret')!.textContent).toBe('🔒')
+    expect(state(target, 'api.client_secret')).toBe('set')
     editor!.destroy()
     ;({ target } = mount({ content, secretMask: { 'other.path': 'api' } }))
-    // No path matches: full
-    expect(field(target, 'api.token').placeholder).toBe('••••••••')
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 ••••••••')
     expect(target.querySelector('.vye-tree')!.innerHTML).not.toMatch(/a1b2c3d4|9f8e7d6c5b4a/)
   })
 
@@ -160,78 +158,91 @@ describe('a secret field', () => {
         throw new Error('x')
       },
     })
-    expect(field(target, 'api.token').placeholder).toBe('••••••••')
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 ••••••••')
   })
 
-  it('left empty, does not change the document', () => {
+  it('Replace opens an empty masked input; left empty, the document does not change', () => {
     const onChange = vi.fn()
     const { target, editor } = mount({ onChange })
-    change(field(target, 'api.token'), '')
+    role(target, 'api.token', 'secret-replace')!.click()
+    const input = field(target, 'api.token')
+    expect(input.type).toBe('password')
+    expect(input.value).toBe('')
+    expect(input.placeholder).toBe('New value (unchanged if empty)')
+    expect(state(target, 'api.token')).toBe('replacing')
+    expect(role(target, 'api.token', 'secret-note')!.hidden).toBe(true)
+    change(input, '')
     expect(onChange).not.toHaveBeenCalled()
     expect(editor.get()).toBe(CONTENT)
+    // Cancel: the line again
+    role(target, 'api.token', 'secret-cancel')!.click()
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 ••••••••')
   })
 
-  it('typed, sets a new value in place of the marker, and keeps showing it masked', () => {
+  it('typed, sets the new value, says it will replace the secret, and Cancel puts the old one back', () => {
     const onChange = vi.fn()
     const { target, editor } = mount({ onChange })
+    role(target, 'api.token', 'secret-replace')!.click()
     change(field(target, 'api.token'), 'n3w-t0ken')
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(editor.get()).toContain('  token: n3w-t0ken   # set by the server\n')
+    // Redrawn: still the input, with what was typed, masked
     const token = field(target, 'api.token')
     expect(token.type).toBe('password')
     expect(token.value).toBe('n3w-t0ken')
+    expect(role(target, 'api.token', 'secret-note')!.hidden).toBe(false)
+    expect(role(target, 'api.token', 'secret-note')!.textContent).toBe('Will replace the current secret')
     // Shown in clear on demand: what the user typed
     toggle(target, 'api.token')!.click()
     expect(field(target, 'api.token').type).toBe('text')
+    role(target, 'api.token', 'secret-cancel')!.click()
+    expect(editor.get()).toBe(CONTENT)
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 ••••••••')
   })
 
-  it('in the tree too', () => {
+  it('in the tree too, the help as the tooltip', () => {
     const { target } = mount({ mode: 'tree' })
-    const token = field(target, 'api.token')
-    expect(token.type).toBe('password')
-    expect(token.value).toBe('')
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 ••••••••')
+    expect(target.querySelector<HTMLElement>('[data-path="api.token"] .vye-secret')!.title).toBe('set on 2026-11-20; unchanged if empty')
+  })
+
+  it('read only: the line, no Replace', () => {
+    const { target } = mount({ readOnly: true })
+    expect(shown(target, 'api.token')).not.toBeNull()
+    expect(role(target, 'api.token', 'secret-replace')).toBeNull()
   })
 
   it('without canReveal, offers no way to see the value in place', () => {
     const { target } = mount()
-    expect(toggle(target, 'api.token')!.disabled).toBe(true)
+    expect(toggle(target, 'api.token')).toBeNull()
   })
 
-  it('with canReveal, shows the current value in that field only, for a while, outside the document', async () => {
+  it('with canReveal, shows the current value in place of the mask, for a while, outside the document', async () => {
     const revealSecret = vi.fn(async () => 's3cr3t-old')
     const onReveal = vi.fn()
     const onChange = vi.fn()
     const { target, editor } = mount({ canReveal: true, revealSecret, onReveal, onChange, revealTimeout: 50 })
-    const button = toggle(target, 'api.client_secret')!
-    expect(button.disabled).toBe(false)
-    button.click()
+    toggle(target, 'api.client_secret')!.click()
     await flush()
     expect(revealSecret).toHaveBeenCalledWith(['api', 'client_secret'])
     expect(onReveal).toHaveBeenCalledWith(['api', 'client_secret'])
-    const input = field(target, 'api.client_secret')
-    expect(input.value).toBe('s3cr3t-old')
-    expect(input.type).toBe('text')
-    expect(input.readOnly).toBe(true)
+    expect(shown(target, 'api.client_secret')!.textContent).toBe('s3cr3t-old')
     // One secret at a time: the other stays masked
-    expect(field(target, 'api.token').value).toBe('')
-    // Not an edit
-    input.dispatchEvent(new Event('change'))
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 ••••••••')
     expect(onChange).not.toHaveBeenCalled()
     expect(editor.get()).toBe(CONTENT)
     // Masked again after the timeout
     await new Promise((resolve) => setTimeout(resolve, 80))
-    expect(input.value).toBe('')
-    expect(input.type).toBe('password')
-    expect(input.readOnly).toBe(false)
+    expect(shown(target, 'api.client_secret')!.textContent).toBe('🔒 ••••••••')
   })
 
   it('hides a revealed value on the next click', async () => {
     const { target } = mount({ canReveal: true, revealSecret: async () => 'v' })
     toggle(target, 'api.token')!.click()
     await flush()
-    expect(field(target, 'api.token').value).toBe('v')
+    expect(shown(target, 'api.token')!.textContent).toBe('v')
     toggle(target, 'api.token')!.click()
-    expect(field(target, 'api.token').value).toBe('')
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 ••••••••')
   })
 
   it('a refused reveal shows nothing and logs nothing', async () => {
@@ -245,7 +256,7 @@ describe('a secret field', () => {
     })
     toggle(target, 'api.token')!.click()
     await flush()
-    expect(field(target, 'api.token').value).toBe('')
+    expect(shown(target, 'api.token')!.textContent).toBe('🔒 ••••••••')
     expect(onReveal).not.toHaveBeenCalled()
   })
 })
@@ -342,6 +353,7 @@ describe('secrets in the text view', () => {
     const cm = target.querySelector<HTMLElement>('.vye-text .cm-editor')!
     // An edit from a view (the tree) counts as typed
     editor.setMode('form')
+    role(target, 'api.client_secret', 'secret-replace')!.click()
     change(field(target, 'api.client_secret'), 'brand-new')
     editor.setMode('text')
     expect(cm.querySelector('.vye-secret-value')?.textContent).toBe('brand-new')

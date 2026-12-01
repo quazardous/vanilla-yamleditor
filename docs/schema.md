@@ -15,11 +15,13 @@ A subset of JSON Schema, enough for configuration files:
 - `x-suggestions`: values offered while typing in a text or number field (a native datalist); the input stays free, unlike `enum`;
 - secrets: `format: 'password'` or `writeOnly: true`, see below.
 
-**Secrets.** A string marked `format: 'password'` or `writeOnly: true` (a password, an API token) is a masked input (`autocomplete="new-password"`) that **starts empty**: the value in place, or a marker your server puts there (`«secret»`), is never put in it.
+**Secrets.** A string marked `format: 'password'` or `writeOnly: true` (a password, an API token). The value in place, or a marker your server puts there (`«secret»`), is never put in the page.
 
-- **Set or not, at a glance.** When the document holds a value, the field shows a mask in its place: `••••••••` by default, the same for any value. An empty secret (`null`, `""`) shows its help instead: the schema's `x-placeholder` (« set on 2026-11-20; unchanged if empty »), else its `description`, else `labels.secretPlaceholder`; with a mask, that help is the field's tooltip and, in the form, under it.
+- **Set**: when the document holds a value, the form and the tree show it as a value, not as an input: a line with 🔒 and the mask (`••••••••` by default, the same for any value), then its state (`labels.secretSet`, « set »), the 👁 button when the host allows a reveal (below) and **Replace** (`labels.secretReplace`; not in a read-only editor). The help (the schema's `x-placeholder`, else its `description`) is under it in the form, its tooltip in the tree.
+- **Replace** opens a masked input (`autocomplete="new-password"`) that starts empty, with `labels.secretNew` (« New value (unchanged if empty) ») as placeholder and **Cancel** (`labels.secretCancel`), which puts the line back, and the value in place if one was typed. Once a value is typed, `labels.secretWillReplace` (« Will replace the current secret ») shows next to it.
+- **Empty** (`null`, `""`): the masked input alone, its help as placeholder: the schema's `x-placeholder` (« not set yet »), else its `description`, else `labels.secretPlaceholder`.
 - **Choose the mask** with `secretMask`:
-  - a built-in one (`secretMasks`): `'full'`, the default, the same dots for any value; `'api'`, an API key's letters-only prefix then the dots (`foo-••••••••`, `sk_live_••••••••`; no prefix, or one that would be most of the value: the dots); `'none'`, no mask (the help shows, as if empty);
+  - a built-in one (`secretMasks`): `'full'`, the default, the same dots for any value; `'api'`, an API key's letters-only prefix then the dots (`foo-••••••••`, `sk_live_••••••••`; no prefix, or one that would be most of the value: the dots); `'none'`, no mask (🔒 alone);
   - a function `(value, path) => string | null` (null: no mask). It gets the value in place and what it returns is in the page, so keep it from telling the secret;
   - masks **by path**: `*` is any key or index, the exact path wins, then the pattern with the fewest `*`; a secret no path matches gets `'full'`.
 
@@ -28,9 +30,8 @@ secretMask: 'api'
 secretMask: { 'api.token': 'api', 'stores.*.password': 'full', 'webhooks[*].secret': (v) => (v ? '[set]' : null) }
 ```
 
-- Left empty, the field changes nothing. A value typed in it replaces the one in the document; the field keeps it, masked, and its 👁 button shows or hides what was typed.
-- The text view shows the document as it is: the marker, or a value typed in the form, since that is what gets saved.
-- **Seeing the value in place** is up to the host and off by default. With `canReveal: true` and `revealSecret: (path) => Promise<string>` (the host checks the user's right and serves the value), the 👁 button of an empty secret field asks for the value and shows it in that field only, read only, for `revealTimeout` ms (default 30000) or until the next click. One secret at a time, each by a click. The value never enters the document: no edit, no `onChange`, nothing in the text view. `onReveal(path)` tells the host after each reveal (the path, never the value), for its log.
+- Left empty, the input changes nothing. A value typed in it replaces the one in the document; the input keeps it, masked, and its 👁 button shows or hides what was typed.
+- **Seeing the value in place** is up to the host and off by default. With `canReveal: true` and `revealSecret: (path) => Promise<string>` (the host checks the user's right and serves the value), the 👁 button of a set secret asks for the value and shows it in place of the mask, on that line only, for `revealTimeout` ms (default 30000) or until the next click. One secret at a time, each by a click. The value never enters the document: no edit, no `onChange`. `onReveal(path)` tells the host after each reveal (the path, never the value), for its log.
 
 ```js
 createYamlEditor({ target, props: {

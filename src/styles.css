@@ -324,15 +324,39 @@
   cursor: default;
 }
 
-/* A secret that holds a value: its mask reads as filled, not as help */
-.vye-secret-set .vye-secret-input::placeholder {
-  color: inherit;
-  opacity: 0.75;
+/* A set secret reads as a value: the lock and the mask, its state, its buttons */
+.vye-secret-shown {
+  font-family: var(--vye-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.vye-secret-revealed .vye-input {
-  border-style: dashed;
-  font-family: var(--vye-mono);
+.vye-secret-state,
+.vye-secret-note {
+  color: var(--vye-muted);
+  font-size: 0.85em;
+}
+
+.vye-secret-action {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--vye-border);
+  border-radius: var(--vye-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.vye-secret-action:hover {
+  border-color: currentColor;
+}
+
+.vye-secret-revealed .vye-secret-shown {
+  padding: 0 0.3rem;
+  border: 1px dashed var(--vye-border);
+  border-radius: var(--vye-radius);
 }
 
 .vye-textarea {
