@@ -4,14 +4,17 @@
  * of the same document stays in step (see docs/linked-views.md).
  */
 import type { YamlDocument } from './document'
-import { cssPath, locate, pathKey, rangeAt, type YamlPath } from './model'
-import { TextMode, type TextMarker } from './text-mode'
+import { cssPath, locate, pathKey, rangeAt, valueAt, type ParsedYaml, type YamlPath } from './model'
+import { secretPaths } from './schema'
+import { TextMode, type TextMarker, type TextSecret } from './text-mode'
 import { TreeMode, type TreeLabels, type TreeProblem, type TreeVariant } from './tree-mode'
 import { resolveSecretMask, secretMasks } from './secrets'
 
 export interface YamlViewLabels extends TreeLabels {
   /** The tree and the form, while the text does not parse. */
   unparsable: (syntaxErrors: number) => string
+  /** The text view: the tooltip on a secret's value. */
+  secretText: string
 }
 
 export const defaultViewLabels: YamlViewLabels = {
@@ -28,6 +31,7 @@ export const defaultViewLabels: YamlViewLabels = {
   secretHide: 'Hide',
   secretReveal: 'Show the current value',
   secretRevealFailed: 'The value could not be shown',
+  secretText: 'A secret: click to select it, then type to replace it',
   unparsable: (n) => `The document does not parse (${n === 1 ? '1 syntax error' : `${n} syntax errors`}): fix it in the text`,
 }
 
@@ -101,11 +105,49 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
     text.setMarkers(out)
   }
 
+  let labels: YamlViewLabels = { ...defaultViewLabels, ...options.labels }
+  // The text the host gave: a secret whose value is still that one is hidden,
+  // a value typed since is shown (the user just typed it), marked
+  let given: ParsedYaml = doc.parsed()
+  const source = (parsed: ParsedYaml, path: YamlPath): { from: number; to: number; text: string } | null => {
+    const range = locate(parsed.doc, path)?.node?.range
+    if (!range) return null
+    let to = range[1]
+    while (to > range[0] && /\s/.test(parsed.text[to - 1])) to--
+    return { from: range[0], to, text: parsed.text.slice(range[0], to) }
+  }
+
+  function secrets() {
+    const parsed = doc.parsed()
+    const { schema, secretMask } = doc.props()
+    const out: TextSecret[] = []
+    if (schema && !parsed.errors.length) {
+      for (const path of secretPaths(schema, parsed.value)) {
+        const value = valueAt(parsed.value, path)
+        if (value === null || value === undefined || value === '') continue
+        const here = source(parsed, path)
+        if (!here) continue
+        let mask: string | null
+        try {
+          mask = resolveSecretMask(secretMask, path)(value, path)
+        } catch {
+          mask = secretMasks.full(value)
+        }
+        const hidden = !given.errors.length && source(given, path)?.text === here.text
+        out.push({ from: here.from, to: here.to, hidden, mask, title: labels.secretText })
+      }
+    }
+    text.setSecrets(out)
+  }
+
   const unsubscribe = doc.subscribe((change) => {
+    if (change.kind === 'set' || change.kind === 'update') given = doc.parsed()
     if (change.source !== view) text.setText(doc.get(), change.kind === 'set')
     markers()
+    secrets()
   })
   markers()
+  secrets()
 
   view = {
     element,
@@ -116,7 +158,10 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
     },
     focus: () => text.focus(),
     setReadOnly: (readOnly) => text.setReadOnly(readOnly),
-    setLabels: () => {},
+    setLabels(next) {
+      labels = { ...defaultViewLabels, ...next }
+      secrets()
+    },
     destroy() {
       unsubscribe()
       text.destroy()

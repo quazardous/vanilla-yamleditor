@@ -41,6 +41,8 @@ createYamlEditor({ target, props: {
 } })
 ```
 
+- **In the text view**, a secret's value from the host is drawn as a lock and its mask (`🔒 ••••••••`), dashed, with `labels.secretText` as tooltip: the value is not in the page and the cursor steps over it. A click selects it, typing replaces it; a value typed here (in any view) shows as typed, underlined dashed, until the host gives a new text (`content`, `setContent`). The value stays in the editor's text, so copying the selection copies it.
+
 `isSecret(schema)` and `secretPaths(schema, value)`, in the main entry, tell which values are secrets. For a diff that never shows them, see [Diff](diff.md#secrets).
 
 **Labelled choices.** A select shows the values of an `enum`, or of a `oneOf` (or `anyOf`) of `const`s with their `title`s, which go through `translate`:

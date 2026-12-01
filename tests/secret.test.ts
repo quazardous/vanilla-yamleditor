@@ -320,3 +320,35 @@ describe('secrets in the diff', () => {
     expect(target.textContent).not.toMatch(/old-token|new-token|line-one-secret/)
   })
 })
+
+describe('secrets in the text view', () => {
+  const text = (target: HTMLElement) => target.querySelector('.vye-text .cm-content')!
+
+  it('hides the values the host gave behind a lock and their mask', () => {
+    const { target, editor } = mount({ mode: 'text', secretMask: { 'api.client_secret': 'api' } })
+    editor.setMode('text')
+    const masks = [...target.querySelectorAll<HTMLElement>('[data-role="secret-mask"]')]
+    // s3cr3t- is not letters only: no prefix shows
+    expect(masks.map((m) => m.textContent)).toEqual(['🔒 ••••••••', '🔒 ••••••••'])
+    expect(text(target).textContent).not.toContain('«secret»')
+    expect(text(target).textContent).not.toContain('s3cr3t-old')
+    expect(text(target).textContent).toContain('https://example.test')
+    expect(masks[0].title).toMatch(/secret/i)
+  })
+
+  it('shows a value typed since, flagged as a secret, and hides it again once the host gives it', () => {
+    const { target, editor } = mount({ mode: 'text' })
+    editor.setMode('text')
+    const cm = target.querySelector<HTMLElement>('.vye-text .cm-editor')!
+    // An edit from a view (the tree) counts as typed
+    editor.setMode('form')
+    change(field(target, 'api.client_secret'), 'brand-new')
+    editor.setMode('text')
+    expect(cm.querySelector('.vye-secret-value')?.textContent).toBe('brand-new')
+    expect(target.querySelectorAll('[data-role="secret-mask"]')).toHaveLength(1)
+    // The host gives a new text (saved, reloaded): its values are hidden
+    editor.updateProps({ content: CONTENT.replace('s3cr3t-old', 'saved-value') })
+    expect(cm.querySelector('.vye-secret-value')).toBeNull()
+    expect(target.querySelectorAll('[data-role="secret-mask"]')).toHaveLength(2)
+  })
+})

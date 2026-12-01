@@ -1,8 +1,8 @@
 /**
  * The text mode: CodeMirror 6 with YAML colouring, folding and line markers.
  */
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
-import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
+import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { Decoration, type DecorationSet, EditorView, WidgetType, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint'
@@ -15,6 +15,88 @@ export interface TextMarker {
   message: string
   severity: 'error' | 'warning'
 }
+
+/**
+ * A secret's value in the text. `hidden`: the value the host gave, drawn as
+ * its mask (the text itself never reaches the page); otherwise a value typed
+ * here, shown and marked as a secret.
+ */
+export interface TextSecret {
+  from: number
+  to: number
+  hidden: boolean
+  /** What a hidden value shows after the lock; null: the lock alone. */
+  mask: string | null
+  title: string
+}
+
+class SecretWidget extends WidgetType {
+  constructor(
+    readonly mask: string | null,
+    readonly title: string,
+  ) {
+    super()
+  }
+
+  eq(other: SecretWidget): boolean {
+    return other.mask === this.mask && other.title === this.title
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'vye-secret-mask'
+    span.dataset.role = 'secret-mask'
+    span.title = this.title
+    span.textContent = this.mask ? `🔒 ${this.mask}` : '🔒'
+    return span
+  }
+
+  ignoreEvent(): boolean {
+    return false
+  }
+}
+
+interface SecretDecorations {
+  hidden: DecorationSet
+  typed: DecorationSet
+}
+
+const setSecrets = StateEffect.define<SecretDecorations>()
+
+const secretField = StateField.define<SecretDecorations>({
+  create: () => ({ hidden: Decoration.none, typed: Decoration.none }),
+  update(value, tr) {
+    let next = tr.docChanged ? { hidden: value.hidden.map(tr.changes), typed: value.typed.map(tr.changes) } : value
+    for (const effect of tr.effects) if (effect.is(setSecrets)) next = effect.value
+    return next
+  },
+  provide: (field) => [
+    EditorView.decorations.from(field, (v) => v.hidden),
+    EditorView.decorations.from(field, (v) => v.typed),
+    // The cursor steps over a hidden value: it is replaced as a whole
+    EditorView.atomicRanges.of((view) => view.state.field(field).hidden),
+  ],
+})
+
+/** A click on a hidden secret selects it, so typing replaces it. */
+const secretClick = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    const mask = (event.target as HTMLElement | null)?.closest?.('[data-role="secret-mask"]')
+    if (!mask) return false
+    const pos = view.posAtDOM(mask)
+    let range: { from: number; to: number } | null = null
+    view.state.field(secretField).hidden.between(pos, pos, (from, to) => {
+      range = { from, to }
+      return false
+    })
+    if (!range) return false
+    const { from, to } = range
+    view.dispatch({ selection: { anchor: from, head: to } })
+    view.focus()
+    event.preventDefault()
+    return true
+  },
+})
 
 export interface TextModeOptions {
   parent: HTMLElement
@@ -64,6 +146,8 @@ export class TextMode {
       keymap.of([...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
       EditorView.lineWrapping,
       this.readOnly.of(readOnlyExtension(readOnly)),
+      secretField,
+      secretClick,
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !this.silent) this.options.onChange(update.state.doc.toString())
       }),
@@ -98,6 +182,21 @@ export class TextMode {
       return { from, to: Math.min(Math.max(m.to, from), length), message: m.message, severity: m.severity }
     })
     this.view.dispatch(setDiagnostics(this.view.state, diagnostics))
+  }
+
+  /** Mark the secrets' values: hide the host's, flag the typed ones. */
+  setSecrets(secrets: TextSecret[]): void {
+    const length = this.view.state.doc.length
+    const hidden = new RangeSetBuilder<Decoration>()
+    const typed = new RangeSetBuilder<Decoration>()
+    for (const s of [...secrets].sort((a, b) => a.from - b.from)) {
+      const from = Math.min(Math.max(s.from, 0), length)
+      const to = Math.min(Math.max(s.to, from), length)
+      if (to <= from) continue
+      if (s.hidden) hidden.add(from, to, Decoration.replace({ widget: new SecretWidget(s.mask, s.title) }))
+      else typed.add(from, to, Decoration.mark({ class: 'vye-secret-value', attributes: { title: s.title } }))
+    }
+    this.view.dispatch({ effects: setSecrets.of({ hidden: hidden.finish(), typed: typed.finish() }) })
   }
 
   setReadOnly(readOnly: boolean): void {

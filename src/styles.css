@@ -824,3 +824,16 @@
 .vye-unparsable[hidden] {
   display: none;
 }
+
+/* The text view: a secret the host gave shows its mask, one typed here is flagged */
+.vye .vye-secret-mask {
+  padding: 0 0.3rem;
+  border: 1px dashed var(--vye-border);
+  border-radius: var(--vye-radius);
+  color: var(--vye-muted);
+  cursor: pointer;
+}
+
+.vye .vye-secret-value {
+  border-bottom: 1px dashed currentColor;
+}
