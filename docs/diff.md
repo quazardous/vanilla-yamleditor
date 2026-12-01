@@ -45,7 +45,13 @@ Nothing is masked by default. With `secretPaths`, the values at those paths are 
 ```js
 createYamlDiff({ target, props: { original, modified, secretPaths: ['api.token'] } })
 diffYaml(original, modified, { secretPaths: ['api.token'], schema }) // chunks are offsets in the masked texts
-maskSecrets(original, modified, { secretPaths: ['api.token'] }) // { original, modified }, masked
+```
+
+A host that draws its own diff masks the texts first, with no diff code:
+
+```js
+import { maskSecrets } from '@quazardous/vanilla-yamleditor'
+const masked = maskSecrets(original, modified, { secretPaths: ['api.token'], schema }) // { original, modified }
 ```
 
 A side that does not parse is masked line by line: every `key: …` whose key ends a secret path, with the lines under it.

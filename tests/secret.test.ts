@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { createYamlEditor, isSecret, secretPaths, type JsonSchema, type YamlEditor, type YamlEditorProps } from '../src/index'
+import { createYamlEditor, isSecret, maskSecrets as maskFromMain, secretPaths, type JsonSchema, type YamlEditor, type YamlEditorProps } from '../src/index'
 import { createYamlDiff, diffYaml, maskSecrets, type YamlDiff } from '../src/diff'
 
 const CONTENT = `# the api
@@ -193,6 +193,10 @@ const AFTER = `api:
 `
 
 describe('secrets in the diff', () => {
+  it('is in the main entry too, for a host with its own diff', () => {
+    expect(maskFromMain).toBe(maskSecrets)
+  })
+
   it('masks nothing unless asked', () => {
     expect(maskSecrets(BEFORE, AFTER)).toEqual({ original: BEFORE, modified: AFTER })
   })
