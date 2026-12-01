@@ -90,4 +90,4 @@ export {
   type YamlProblemInput,
 } from './schema'
 export { maskSecrets, type YamlSecretOptions } from './secrets'
-export type { TreeLabels } from './tree-mode'
+export { defaultSecretMask, type TreeLabels } from './tree-mode'

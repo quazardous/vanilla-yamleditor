@@ -55,6 +55,8 @@ export interface TreeContext {
   translate: (text: string) => string
   /** Apply an edit to the current text. */
   edit: (change: (text: string) => string) => void
+  /** What a secret field shows when the document holds a value (never the value itself, unless the host says so); null: nothing. */
+  secretMask: (value: unknown, path: YamlPath) => string | null
   /** Secrets may be revealed in place (canReveal): how to fetch one, and for how long. */
   reveal?: { fetch: (path: YamlPath) => Promise<string>; timeout: number; onReveal?: (path: YamlPath) => void }
 }
@@ -89,6 +91,9 @@ const suggestionsOf = (schema: JsonSchema | undefined): string[] => {
 }
 
 let datalistSeq = 0
+
+/** A secret field's default mask: the same dots for any value, nothing for an empty one. */
+export const defaultSecretMask = (value: unknown): string | null => (value === null || value === undefined || value === '' ? null : '••••••••')
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isCollection = (v: unknown) => v !== null && typeof v === 'object'
@@ -292,7 +297,9 @@ export class TreeMode {
       // Before the remove button, which sits at the end of the line
       if (comment) head.insertBefore(el('span', 'vye-comment', {}, comment.split('\n').map((line) => `# ${line}`).join(' ')), head.querySelector('.vye-remove'))
     } else {
-      const hint = [schema?.description ? translate(schema.description) : null, comment].filter(Boolean).join(' — ')
+      // A masked secret: its x-placeholder moves from the input to the help
+      const note = isSecret(schema) && !collection && schema!['x-placeholder'] && this.ctx.secretMask(value, path) ? translate(schema!['x-placeholder']) : null
+      const hint = [schema?.description ? translate(schema.description) : null, note, comment].filter(Boolean).join(' — ')
       if (hint) row.appendChild(el('div', 'vye-hint', {}, hint))
     }
     for (const pb of messages) row.appendChild(problemEl(pb))
@@ -405,13 +412,16 @@ export class TreeMode {
     const mine = this.secretTyped.get(id)
     if (mine !== undefined && mine !== value) this.secretTyped.delete(id)
     const hint = schema['x-placeholder'] ?? schema.description
-    const placeholder = hint ? translate(hint) : labels.secretPlaceholder
+    const help = hint ? translate(hint) : labels.secretPlaceholder
+    // A value is there: a mask says so (the host's, else fixed dots), the help goes to the tooltip
+    const mask = this.ctx.secretMask(value, path)
     const input = el('input', 'vye-input vye-string vye-secret-input', {
       type: 'password',
       autocomplete: 'new-password',
       spellcheck: 'false',
       disabled: readOnly,
-      placeholder,
+      placeholder: mask ?? help,
+      title: mask ? help : undefined,
       'data-role': 'value',
     })
     input.value = this.secretTyped.get(id) ?? ''
@@ -420,7 +430,7 @@ export class TreeMode {
       this.secretTyped.set(id, input.value)
       this.ctx.edit((t) => setValue(t, path, input.value))
     })
-    const wrap = el('span', 'vye-secret', { 'data-secret': '' })
+    const wrap = el('span', `vye-secret${mask ? ' vye-secret-set' : ''}`, { 'data-secret': mask ? 'set' : 'empty' })
     wrap.appendChild(this.ctx.variant === 'form' ? input : this.fitSecret(input))
 
     const btn = el('button', 'vye-secret-toggle', { type: 'button', 'data-role': 'secret-toggle', 'aria-pressed': 'false' }, '👁')

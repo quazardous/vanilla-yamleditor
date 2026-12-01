@@ -324,6 +324,12 @@
   cursor: default;
 }
 
+/* A secret that holds a value: its mask reads as filled, not as help */
+.vye-secret-set .vye-secret-input::placeholder {
+  color: inherit;
+  opacity: 0.75;
+}
+
 .vye-secret-revealed .vye-input {
   border-style: dashed;
   font-family: var(--vye-mono);

@@ -48,6 +48,15 @@ export interface YamlDocumentProps {
   /** After each edit by the user, in any view. */
   onChange?: (content: string, status: YamlStatus) => void
   /**
+   * Secret fields: what one shows when the document holds a value, so that a
+   * set secret is told from an empty one. Default: the same dots (`••••••••`)
+   * for any value, nothing (the help) for an empty one. Return null for
+   * nothing. It gets the value in place: what it returns is in the page, so
+   * keep it from telling the secret (a hint such as its last characters is
+   * the host's call).
+   */
+  secretMask?: (value: unknown, path: YamlPath) => string | null
+  /**
    * Secret fields (`format: 'password'` / `writeOnly`): may the user see the
    * value in place? Default false. The tree and form views then offer, on each
    * secret, a button that asks `revealSecret` and shows the answer in that

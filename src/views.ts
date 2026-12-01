@@ -6,7 +6,7 @@
 import type { YamlDocument } from './document'
 import { cssPath, locate, pathKey, rangeAt, type YamlPath } from './model'
 import { TextMode, type TextMarker } from './text-mode'
-import { TreeMode, type TreeLabels, type TreeProblem, type TreeVariant } from './tree-mode'
+import { TreeMode, defaultSecretMask, type TreeLabels, type TreeProblem, type TreeVariant } from './tree-mode'
 
 export interface YamlViewLabels extends TreeLabels {
   /** The tree and the form, while the text does not parse. */
@@ -158,7 +158,7 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       const message = missing.length ? `${pathKey(missing)}: ${problem.message}` : problem.message
       byPath.set(key, [...(byPath.get(key) ?? []), { message, severity: problem.severity ?? 'error' }])
     }
-    const { schema, translate, canReveal, revealSecret, revealTimeout, onReveal } = doc.props()
+    const { schema, translate, canReveal, revealSecret, revealTimeout, onReveal, secretMask } = doc.props()
     tree.render({
       variant,
       parsed,
@@ -168,6 +168,15 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       labels,
       translate: translate ?? ((s) => s),
       edit: (change) => void doc.edit(change, view),
+      secretMask: (value, path) => {
+        // The host's mask, else the fixed dots; a mask that fails shows the dots
+        if (!secretMask) return defaultSecretMask(value)
+        try {
+          return secretMask(value, path)
+        } catch {
+          return defaultSecretMask(value)
+        }
+      },
       reveal: canReveal && revealSecret ? { fetch: revealSecret, timeout: revealTimeout ?? 30000, onReveal } : undefined,
     })
   }

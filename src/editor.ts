@@ -68,6 +68,8 @@ export interface YamlEditorProps {
   translate?: (text: string) => string
   onChange?: (content: string, status: YamlEditorStatus) => void
   onChangeMode?: (mode: YamlEditorMode) => void
+  /** What a secret field shows when it holds a value (see YamlDocumentProps.secretMask). Default fixed dots. */
+  secretMask?: (value: unknown, path: YamlPath) => string | null
   /** Secret fields: may the user see a value in place (see YamlDocumentProps.canReveal). Default false. */
   canReveal?: boolean
   /** Fetch a secret's value for the user who asked to see it. */
@@ -264,7 +266,7 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
 
 /** The editor's props that belong to its document; `next`: only those given. */
 function documentProps(p: YamlEditorProps, next: Partial<YamlEditorProps> = p) {
-  const keys = ['content', 'schema', 'validator', 'problems', 'lint', 'schemaMessages', 'translate', 'onChange', 'onError', 'canReveal', 'revealSecret', 'revealTimeout', 'onReveal'] as const
+  const keys = ['content', 'schema', 'validator', 'problems', 'lint', 'schemaMessages', 'translate', 'onChange', 'onError', 'canReveal', 'revealSecret', 'revealTimeout', 'onReveal', 'secretMask'] as const
   const out: Record<string, unknown> = {}
   for (const key of keys) if (key in next) out[key] = p[key]
   if ('labels' in next || next === p) out.labels = { ...defaultLabels, ...p.labels }

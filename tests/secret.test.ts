@@ -73,21 +73,50 @@ describe('a secret field', () => {
     expect(token.type).toBe('password')
     expect(token.value).toBe('')
     expect(token.getAttribute('autocomplete')).toBe('new-password')
-    expect(token.placeholder).toBe('set on 2026-11-20; unchanged if empty')
-    // writeOnly too; its placeholder from the description
+    // A value is there: fixed dots say so, the help moves to the tooltip and the form's help
+    expect(token.placeholder).toBe('••••••••')
+    expect(token.title).toBe('set on 2026-11-20; unchanged if empty')
+    expect(target.querySelector('[data-path="api.token"] .vye-hint')!.textContent).toContain('set on 2026-11-20; unchanged if empty')
+    expect(target.querySelector('[data-path="api.token"] [data-secret]')!.getAttribute('data-secret')).toBe('set')
+    // writeOnly too
     const secret = field(target, 'api.client_secret')
     expect(secret.type).toBe('password')
     expect(secret.value).toBe('')
-    expect(secret.placeholder).toBe('The client secret')
+    expect(secret.placeholder).toBe('••••••••')
+    expect(secret.title).toBe('The client secret')
     // The value in place is nowhere in the form
     expect(target.querySelector('.vye-tree')!.innerHTML).not.toContain('s3cr3t-old')
     // An ordinary field stays in clear
     expect(field(target, 'api.url').type).toBe('text')
   })
 
-  it('takes the default placeholder when the schema gives none', () => {
-    const { target } = mount({ schema: { type: 'object', properties: { pw: { type: 'string', format: 'password' } } }, content: 'pw: x\n' })
+  it('an empty secret shows its help, the default one when the schema gives none', () => {
+    const schema: JsonSchema = { type: 'object', properties: { pw: { type: 'string', format: 'password' }, key: { type: 'string', writeOnly: true, 'x-placeholder': 'not set yet' } } }
+    const { target } = mount({ schema, content: 'pw:\nkey: ""\n' })
     expect(field(target, 'pw').placeholder).toBe('Unchanged if left empty')
+    expect(field(target, 'key').placeholder).toBe('not set yet')
+    expect(target.querySelector('[data-path="pw"] [data-secret]')!.getAttribute('data-secret')).toBe('empty')
+  })
+
+  it('takes the host mask: an API key shows its prefix, never the rest', () => {
+    const secretMask = (value: unknown) => {
+      if (typeof value !== 'string' || !value) return null
+      const prefix = /^[a-z]+-/.exec(value)?.[0] ?? ''
+      return `${prefix}••••••••`
+    }
+    const { target } = mount({ content: 'api:\n  token: foo-a1b2c3d4\n  client_secret: plain\n', secretMask })
+    expect(field(target, 'api.token').placeholder).toBe('foo-••••••••')
+    expect(field(target, 'api.client_secret').placeholder).toBe('••••••••')
+    expect(target.querySelector('.vye-tree')!.innerHTML).not.toContain('a1b2c3d4')
+  })
+
+  it('a host mask that throws falls back to the dots', () => {
+    const { target } = mount({
+      secretMask: () => {
+        throw new Error('x')
+      },
+    })
+    expect(field(target, 'api.token').placeholder).toBe('••••••••')
   })
 
   it('left empty, does not change the document', () => {
