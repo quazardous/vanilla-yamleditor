@@ -9,6 +9,8 @@
  * properties / required / additionalProperties, items / minItems / maxItems,
  * readOnly, deprecated, examples, local $ref (#/$defs/…, #/definitions/…).
  *
+ * Suggestions: `x-suggestions`, values offered while typing (free input).
+ *
  * Secrets: `format: 'password'` or `writeOnly: true` (see isSecret): a masked
  * field that starts empty, and masked in the diff when asked.
  *
@@ -51,6 +53,8 @@ export interface JsonSchema {
   writeOnly?: boolean
   deprecated?: boolean
   examples?: unknown[]
+  /** Values offered while typing in a text or number field (a datalist); the input stays free, unlike `enum`. */
+  'x-suggestions'?: unknown[]
   /** A secret field's placeholder, such as "set on 2026-11-20; unchanged if empty". */
   'x-placeholder'?: string
   /** Labels for `enum`, in the same order. */

@@ -82,6 +82,14 @@ function fitWidth(input: HTMLInputElement) {
 /** The schema's first example, as an input's placeholder. */
 const example = (schema: JsonSchema | undefined) => (schema?.examples?.length ? String(schema.examples[0]) : undefined)
 
+/** The schema's `x-suggestions`, as text: offered while typing, the input stays free. */
+const suggestionsOf = (schema: JsonSchema | undefined): string[] => {
+  const list = schema?.['x-suggestions']
+  return Array.isArray(list) ? [...new Set(list.filter((v) => v !== null && v !== undefined && typeof v !== 'object').map(String))] : []
+}
+
+let datalistSeq = 0
+
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isCollection = (v: unknown) => v !== null && typeof v === 'object'
 
@@ -349,6 +357,7 @@ export class TreeMode {
         placeholder: nullable ? 'null' : example(schema),
         'data-role': 'value',
       })
+      this.suggest(input, schema)
       input.addEventListener('change', () => {
         if (input.value.trim() === '') return nullable ? set(null) : void (input.value = String(value ?? ''))
         const n = Number(input.value)
@@ -363,11 +372,23 @@ export class TreeMode {
       ? el('textarea', 'vye-input vye-textarea', { rows: Math.min(Math.max(text.split('\n').length, 2), 12), disabled: readOnly, 'data-role': 'value' })
       : el('input', 'vye-input vye-string', { type: 'text', disabled: readOnly, placeholder: value === null ? 'null' : example(schema), 'data-role': 'value' })
     input.value = text
+    if (input instanceof HTMLInputElement) this.suggest(input, schema)
     input.addEventListener('change', () => {
       if (input.value === '' && (nullable || (value === null && !types.length))) return set(null)
       set(input.value)
     })
     return this.typed(input, value === null ? 'null' : 'string')
+  }
+
+  /** The schema's `x-suggestions` as a datalist under the input; typing stays free. */
+  private suggest(input: HTMLInputElement, schema: JsonSchema | undefined): void {
+    const values = suggestionsOf(schema)
+    if (!values.length || input.disabled) return
+    const list = el('datalist', 'vye-suggestions', { id: `vye-suggestions-${++datalistSeq}` })
+    for (const value of values) list.appendChild(el('option', undefined, { value }))
+    // In the tree's root: dropped with everything else on the next redraw
+    this.root.appendChild(list)
+    input.setAttribute('list', list.id)
   }
 
   /**

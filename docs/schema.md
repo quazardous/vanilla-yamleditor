@@ -12,6 +12,7 @@ A subset of JSON Schema, enough for configuration files:
 - `items`, `minItems`, `maxItems`;
 - `readOnly` (the value is shown, not editable, and the entry cannot be removed or renamed; it applies below it too), `deprecated` (struck through, and a warning while the entry is there), `examples` (the first one as the input's placeholder);
 - local `$ref` (`#/$defs/…`, `#/definitions/…`);
+- `x-suggestions`: values offered while typing in a text or number field (a native datalist); the input stays free, unlike `enum`;
 - secrets: `format: 'password'` or `writeOnly: true`, see below.
 
 **Secrets.** A string marked `format: 'password'` or `writeOnly: true` (a password, an API token) is a masked input (`autocomplete="new-password"`) that **starts empty**: the value in place, or a marker your server puts there (`«secret»`), is never put in it. Its placeholder is the schema's `x-placeholder` (« set on 2026-11-20; unchanged if empty »), else its `description`, else `labels.secretPlaceholder`.
