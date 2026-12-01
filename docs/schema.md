@@ -11,7 +11,25 @@ A subset of JSON Schema, enough for configuration files:
 - `properties`, `required` and `additionalProperties`. With a schema as `additionalProperties`, the map takes any key, each value shaped by that schema (stores by name, for instance);
 - `items`, `minItems`, `maxItems`;
 - `readOnly` (the value is shown, not editable, and the entry cannot be removed or renamed; it applies below it too), `deprecated` (struck through, and a warning while the entry is there), `examples` (the first one as the input's placeholder);
-- local `$ref` (`#/$defs/…`, `#/definitions/…`).
+- local `$ref` (`#/$defs/…`, `#/definitions/…`);
+- secrets: `format: 'password'` or `writeOnly: true`, see below.
+
+**Secrets.** A string marked `format: 'password'` or `writeOnly: true` (a password, an API token) is a masked input (`autocomplete="new-password"`) that **starts empty**: the value in place, or a marker your server puts there (`«secret»`), is never put in it. Its placeholder is the schema's `x-placeholder` (« set on 2026-11-20; unchanged if empty »), else its `description`, else `labels.secretPlaceholder`.
+
+- Left empty, the field changes nothing. A value typed in it replaces the one in the document; the field keeps it, masked, and its 👁 button shows or hides what was typed.
+- The text view shows the document as it is: the marker, or a value typed in the form, since that is what gets saved.
+- **Seeing the value in place** is up to the host and off by default. With `canReveal: true` and `revealSecret: (path) => Promise<string>` (the host checks the user's right and serves the value), the 👁 button of an empty secret field asks for the value and shows it in that field only, read only, for `revealTimeout` ms (default 30000) or until the next click. One secret at a time, each by a click. The value never enters the document: no edit, no `onChange`, nothing in the text view. `onReveal(path)` tells the host after each reveal (the path, never the value), for its log.
+
+```js
+createYamlEditor({ target, props: {
+  content, schema,
+  canReveal: user.isAdmin,
+  revealSecret: (path) => api.get(`/secret?key=${path.join('.')}`).then((r) => r.value),
+  onReveal: (path) => audit('reveal', path),
+} })
+```
+
+`isSecret(schema)` and `secretPaths(schema, value)`, in the main entry, tell which values are secrets. For a diff that never shows them, see [Diff](diff.md#secrets).
 
 **Labelled choices.** A select shows the values of an `enum`, or of a `oneOf` (or `anyOf`) of `const`s with their `title`s, which go through `translate`:
 

@@ -9,6 +9,9 @@
  * properties / required / additionalProperties, items / minItems / maxItems,
  * readOnly, deprecated, examples, local $ref (#/$defs/…, #/definitions/…).
  *
+ * Secrets: `format: 'password'` or `writeOnly: true` (see isSecret): a masked
+ * field that starts empty, and masked in the diff when asked.
+ *
  * Labelled choices: `oneOf` / `anyOf` of `{ const, title }`, or `enum` with a
  * parallel `x-enumLabels`. Variants: `allOf` (merged), `if` / `then` / `else`,
  * and `oneOf` / `anyOf` of object schemas, picked by `discriminator.propertyName`
@@ -44,8 +47,12 @@ export interface JsonSchema {
   minItems?: number
   maxItems?: number
   readOnly?: boolean
+  /** A secret: never shown, only replaced (as `format: 'password'`). */
+  writeOnly?: boolean
   deprecated?: boolean
   examples?: unknown[]
+  /** A secret field's placeholder, such as "set on 2026-11-20; unchanged if empty". */
+  'x-placeholder'?: string
   /** Labels for `enum`, in the same order. */
   'x-enumLabels'?: string[]
   allOf?: JsonSchema[]
@@ -260,6 +267,28 @@ export function schemaAt(root: JsonSchema | undefined, path: YamlPath, value?: u
     }
   }
   return s
+}
+
+/** A secret: `format: 'password'` or `writeOnly: true`. */
+export function isSecret(schema: JsonSchema | undefined): boolean {
+  return !!schema && (schema.writeOnly === true || schema.format === 'password')
+}
+
+/**
+ * The paths of a value that hold a secret (see isSecret), the schema's
+ * variants picked from the value. A secret collection is one path; nothing
+ * under it is listed.
+ */
+export function secretPaths(root: JsonSchema | undefined, value: unknown): YamlPath[] {
+  if (!root) return []
+  const out: YamlPath[] = []
+  const walk = (v: unknown, path: YamlPath) => {
+    if (isSecret(schemaAt(root, path, value))) return void out.push(path)
+    if (Array.isArray(v)) v.forEach((item, i) => walk(item, [...path, i]))
+    else if (v !== null && typeof v === 'object') for (const [k, item] of Object.entries(v)) walk(item, [...path, k])
+  }
+  walk(value, [])
+  return out
 }
 
 /** The value a new entry starts with: the schema's default, else an empty value of its type. */

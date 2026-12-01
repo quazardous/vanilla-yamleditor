@@ -289,6 +289,46 @@
   width: 8rem;
 }
 
+/* A secret: a masked input and its show / reveal button */
+.vye-secret {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.vye-view-tree .vye-secret {
+  flex: 0 1 auto;
+}
+
+.vye-secret-toggle {
+  padding: 0.1rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: var(--vye-radius);
+  background: none;
+  color: var(--vye-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.vye-secret-toggle:hover:not(:disabled),
+.vye-secret-toggle:focus-visible,
+.vye-secret-toggle[aria-pressed='true'] {
+  border-color: var(--vye-border);
+  color: inherit;
+}
+
+.vye-secret-toggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.vye-secret-revealed .vye-input {
+  border-style: dashed;
+  font-family: var(--vye-mono);
+}
+
 .vye-textarea {
   flex: 1;
   min-width: 10rem;

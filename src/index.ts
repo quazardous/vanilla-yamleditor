@@ -78,6 +78,8 @@ export {
   defaultFor,
   effective,
   defaultSchemaMessages,
+  isSecret,
+  secretPaths,
   schemaAt,
   validate,
   type JsonSchema,

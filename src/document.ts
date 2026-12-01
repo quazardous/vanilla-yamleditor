@@ -7,7 +7,7 @@
  * a document, a bar and two views; a host can mount more views on the same
  * document, anywhere (see docs/linked-views.md).
  */
-import { YamlEditError, lintYaml, parseYaml, toPath, type ParsedYaml, type YamlLint, type YamlSyntaxError } from './model'
+import { YamlEditError, lintYaml, parseYaml, toPath, type ParsedYaml, type YamlLint, type YamlPath, type YamlSyntaxError } from './model'
 import { defaultSchemaMessages, validate, type JsonSchema, type SchemaMessages, type YamlProblem, type YamlProblemInput } from './schema'
 
 export interface YamlStatus {
@@ -47,6 +47,19 @@ export interface YamlDocumentProps {
   translate?: (text: string) => string
   /** After each edit by the user, in any view. */
   onChange?: (content: string, status: YamlStatus) => void
+  /**
+   * Secret fields (`format: 'password'` / `writeOnly`): may the user see the
+   * value in place? Default false. The tree and form views then offer, on each
+   * secret, a button that asks `revealSecret` and shows the answer in that
+   * field only, for `revealTimeout`; it never enters the document.
+   */
+  canReveal?: boolean
+  /** Fetch a secret's value, for the user who asked to see it (the host checks the right). */
+  revealSecret?: (path: YamlPath) => Promise<string>
+  /** How long a revealed secret stays shown, in ms. Default 30000. */
+  revealTimeout?: number
+  /** A secret was revealed (its path, never its value): for the host's log. */
+  onReveal?: (path: YamlPath) => void
   /** A refused edit (e.g. renaming to an existing key). Default: console.warn. */
   onError?: (error: Error) => void
 }

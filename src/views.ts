@@ -22,6 +22,11 @@ export const defaultViewLabels: YamlViewLabels = {
   empty: '(empty)',
   alias: 'An alias: edit it in the text view',
   count: (n) => (n === 1 ? '1 entry' : `${n} entries`),
+  secretPlaceholder: 'Unchanged if left empty',
+  secretShow: 'Show',
+  secretHide: 'Hide',
+  secretReveal: 'Show the current value',
+  secretRevealFailed: 'The value could not be shown',
   unparsable: (n) => `The document does not parse (${n === 1 ? '1 syntax error' : `${n} syntax errors`}): fix it in the text`,
 }
 
@@ -153,7 +158,7 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       const message = missing.length ? `${pathKey(missing)}: ${problem.message}` : problem.message
       byPath.set(key, [...(byPath.get(key) ?? []), { message, severity: problem.severity ?? 'error' }])
     }
-    const { schema, translate } = doc.props()
+    const { schema, translate, canReveal, revealSecret, revealTimeout, onReveal } = doc.props()
     tree.render({
       variant,
       parsed,
@@ -163,6 +168,7 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       labels,
       translate: translate ?? ((s) => s),
       edit: (change) => void doc.edit(change, view),
+      reveal: canReveal && revealSecret ? { fetch: revealSecret, timeout: revealTimeout ?? 30000, onReveal } : undefined,
     })
   }
 

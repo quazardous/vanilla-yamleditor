@@ -8,6 +8,10 @@
  * editor's edits only touch the lines they change. On top of it, the keys
  * that changed, from the two parsed documents: comments and layout do not
  * count there. Read only.
+ *
+ * Secrets: the values at `secretPaths` (and, when a `schema` is given, at its
+ * `format: 'password'` / `writeOnly` properties) are masked on both sides
+ * before the comparison: a changed secret shows as changed, never its value.
  */
 import { EditorState, Text, type Extension } from '@codemirror/state'
 import { EditorView, lineNumbers } from '@codemirror/view'
@@ -15,7 +19,8 @@ import { syntaxHighlighting } from '@codemirror/language'
 import { yaml } from '@codemirror/lang-yaml'
 import { classHighlighter } from '@lezer/highlight'
 import { Chunk, MergeView, goToNextChunk, goToPreviousChunk, unifiedMergeView } from '@codemirror/merge'
-import { locate, parseYaml, pathKey, rangeAt, yamlChangedPaths, type YamlPath } from './model'
+import { locate, parseYaml, pathKey, rangeAt, setValue, toPath, valueAt, yamlChangedPaths, type YamlPath } from './model'
+import { secretPaths as schemaSecretPaths, type JsonSchema } from './schema'
 
 export type YamlDiffView = 'split' | 'unified'
 
@@ -33,6 +38,10 @@ export interface YamlDiffLabels {
   keys: (n: number) => string
   /** A side does not parse: the keys are not compared. */
   unparsable: string
+  /** A secret's value, masked. */
+  secretHidden: string
+  /** A secret whose value changed, masked (the text after). */
+  secretChanged: string
 }
 
 export const defaultDiffLabels: YamlDiffLabels = {
@@ -47,6 +56,8 @@ export const defaultDiffLabels: YamlDiffLabels = {
   lines: (added, removed) => `+${added} −${removed}`,
   keys: (n) => (n === 1 ? '1 key changed' : `${n} keys changed`),
   unparsable: 'Keys not compared: a side does not parse',
+  secretHidden: '••••••',
+  secretChanged: '•••••• (changed)',
 }
 
 export interface YamlDiffProps {
@@ -61,6 +72,10 @@ export interface YamlDiffProps {
   /** Show the bar: views, navigation, summary, changed keys. Default true. */
   mainMenuBar?: boolean
   labels?: Partial<YamlDiffLabels>
+  /** Paths whose values are masked on both sides (`a.b[0]` or `['a', 'b', 0]`). */
+  secretPaths?: (YamlPath | string)[]
+  /** Mask also the secrets this schema marks (`format: 'password'`, `writeOnly`). Off unless given. */
+  schema?: JsonSchema
   onChangeView?: (view: YamlDiffView) => void
 }
 
@@ -86,14 +101,95 @@ export interface YamlDiffResult extends YamlDiffSummary {
   chunks: YamlDiffChunk[]
 }
 
+/** Which secrets to mask, and with what (see maskSecrets). */
+export interface YamlSecretOptions {
+  /** Paths whose values are masked (`a.b[0]` or `['a', 'b', 0]`). */
+  secretPaths?: (YamlPath | string)[]
+  /** Mask also the secrets this schema marks (`format: 'password'`, `writeOnly`). */
+  schema?: JsonSchema
+  /** The masks; default the English labels' (`••••••`, `•••••• (changed)`). */
+  hidden?: string
+  changed?: string
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * A text with no reading to place the values: every `key: value` whose key
+ * ends a secret path is masked, with the lines under it (a block scalar, a
+ * nested value).
+ */
+function maskLines(text: string, paths: YamlPath[], hidden: string): string {
+  const keys = [...new Set(paths.map((path) => path[path.length - 1]).filter((k): k is string => typeof k === 'string'))]
+  if (!keys.length) return text
+  const re = new RegExp(`^(\\s*(?:-\\s+)?)(["']?)(${keys.map(escapeRe).join('|')})\\2\\s*:(?=\\s|$)`)
+  const lines = text.split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = re.exec(lines[i])
+    if (!m) {
+      out.push(lines[i])
+      continue
+    }
+    out.push(`${m[0]} ${JSON.stringify(hidden)}`)
+    // The value's own lines: deeper than the key, or blank
+    const indent = m[1].length
+    while (i + 1 < lines.length && (lines[i + 1].trim() === '' || lines[i + 1].length - lines[i + 1].trimStart().length > indent)) i++
+  }
+  return out.join('\n')
+}
+
+/**
+ * The two texts with their secrets masked: each secret's value replaced by
+ * `hidden`, or by `changed` in the text after when it differs from the one
+ * before. Comments and layout stay. A side that does not parse is masked
+ * line by line: every `key: value` whose key ends a secret path.
+ */
+export function maskSecrets(original: string, modified: string, options: YamlSecretOptions = {}): { original: string; modified: string } {
+  const hidden = options.hidden ?? defaultDiffLabels.secretHidden
+  const changed = options.changed ?? defaultDiffLabels.secretChanged
+  const a = parseYaml(original)
+  const b = parseYaml(modified)
+  const list: YamlPath[] = (options.secretPaths ?? []).map((path) => toPath(path))
+  if (options.schema) {
+    if (!a.errors.length) list.push(...schemaSecretPaths(options.schema, a.value))
+    if (!b.errors.length) list.push(...schemaSecretPaths(options.schema, b.value))
+  }
+  const seen = new Set<string>()
+  const paths = list.filter((path) => path.length && !seen.has(pathKey(path)) && seen.add(pathKey(path)))
+  if (!paths.length) return { original, modified }
+
+  const same = (path: YamlPath) => !a.errors.length && !b.errors.length && JSON.stringify(valueAt(a.value, path)) === JSON.stringify(valueAt(b.value, path))
+  const mask = (text: string, broken: boolean, maskFor: (path: YamlPath) => string): string => {
+    if (broken) return maskLines(text, paths, hidden)
+    let out = text
+    for (const path of paths) {
+      if (!locate(parseYaml(out).doc, path)) continue
+      try {
+        out = setValue(out, path, maskFor(path))
+      } catch {
+        // Cannot be patched in place: masked by its line
+        out = maskLines(out, [path], hidden)
+      }
+    }
+    return out
+  }
+  return {
+    original: mask(original, a.errors.length > 0, () => hidden),
+    modified: mask(modified, b.errors.length > 0, (path) => (same(path) ? hidden : changed)),
+  }
+}
+
 /**
  * Two YAML texts compared, without a view: the changed stretches (line diff),
  * the lines added and removed, and the keys that changed. For a host with its
- * own diff rendering.
+ * own diff rendering. With `secretPaths` or `schema`, the line diff compares
+ * the masked texts (see maskSecrets): its offsets are in those.
  */
-export function diffYaml(original: string, modified: string): YamlDiffResult {
-  const a = Text.of(original.split(/\r?\n/))
-  const b = Text.of(modified.split(/\r?\n/))
+export function diffYaml(original: string, modified: string, secrets: YamlSecretOptions = {}): YamlDiffResult {
+  const masked = maskSecrets(original, modified, secrets)
+  const a = Text.of(masked.original.split(/\r?\n/))
+  const b = Text.of(masked.modified.split(/\r?\n/))
   const chunks = Chunk.build(a, b, { scanLimit: 500 })
   return {
     identical: original === modified,
@@ -180,8 +276,13 @@ export function createYamlDiff({ target, props = {} }: { target: HTMLElement; pr
   /** The editor that holds the text after (where navigation happens). */
   const afterView = () => merge?.b ?? unified
 
+  /** The texts shown: the secrets masked. */
+  let shown = { original, modified }
+  const secrets = (): YamlSecretOptions => ({ secretPaths: p.secretPaths, schema: p.schema, hidden: labels.secretHidden, changed: labels.secretChanged })
+
   function compute(): YamlDiffSummary {
-    const { chunks: _chunks, ...summary } = diffYaml(original, modified)
+    shown = maskSecrets(original, modified, secrets())
+    const { chunks: _chunks, ...summary } = diffYaml(original, modified, secrets())
     return summary
   }
 
@@ -192,11 +293,11 @@ export function createYamlDiff({ target, props = {} }: { target: HTMLElement; pr
     host.replaceChildren()
     const collapse = p.collapseUnchanged === false ? undefined : { margin: 3, minSize: 4 }
     if (view === 'split') {
-      merge = new MergeView({ a: { doc: original, extensions: yamlView() }, b: { doc: modified, extensions: yamlView() }, parent: host, gutter: true, collapseUnchanged: collapse })
+      merge = new MergeView({ a: { doc: shown.original, extensions: yamlView() }, b: { doc: shown.modified, extensions: yamlView() }, parent: host, gutter: true, collapseUnchanged: collapse })
     } else {
       unified = new EditorView({
         parent: host,
-        state: EditorState.create({ doc: modified, extensions: [...yamlView(), unifiedMergeView({ original, gutter: true, mergeControls: false, collapseUnchanged: collapse })] }),
+        state: EditorState.create({ doc: shown.modified, extensions: [...yamlView(), unifiedMergeView({ original: shown.original, gutter: true, mergeControls: false, collapseUnchanged: collapse })] }),
       })
     }
   }
@@ -271,10 +372,10 @@ export function createYamlDiff({ target, props = {} }: { target: HTMLElement; pr
     },
     revealPath(path) {
       // A removed key is only in the text before: shown there in the split view
-      const pb = parseYaml(modified)
+      const pb = parseYaml(shown.modified)
       const removed = !locate(pb.doc, path) && view === 'split'
       const v = removed ? merge!.a : afterView()
-      const range = rangeAt((removed ? parseYaml(original) : pb).doc, path)
+      const range = rangeAt((removed ? parseYaml(shown.original) : pb).doc, path)
       if (!v || !range) return
       v.dispatch({ selection: { anchor: Math.min(range.from, v.state.doc.length) }, scrollIntoView: true })
     },

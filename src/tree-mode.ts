@@ -12,7 +12,7 @@
  * comments and formatting stay.
  */
 import { addItem, addKey, commentAt, cssPath, deleteAt, isAliasAt, pathKey, renameKey, setValue, type ParsedYaml, type YamlPath } from './model'
-import { choicesOf, defaultFor, schemaAt as schemaAtIn, typesOf, valueType, type JsonSchema, type JsonSchemaType } from './schema'
+import { choicesOf, defaultFor, isSecret, schemaAt as schemaAtIn, typesOf, valueType, type JsonSchema, type JsonSchemaType } from './schema'
 
 export interface TreeLabels {
   addItem: string
@@ -23,6 +23,14 @@ export interface TreeLabels {
   empty: string
   alias: string
   count: (n: number) => string
+  /** A secret field's placeholder, when its schema gives none. */
+  secretPlaceholder: string
+  /** Show or hide what was typed in a secret field. */
+  secretShow: string
+  secretHide: string
+  /** Show a secret's current value (canReveal). */
+  secretReveal: string
+  secretRevealFailed: string
 }
 
 export type TreeVariant = 'tree' | 'form'
@@ -47,6 +55,8 @@ export interface TreeContext {
   translate: (text: string) => string
   /** Apply an edit to the current text. */
   edit: (change: (text: string) => string) => void
+  /** Secrets may be revealed in place (canReveal): how to fetch one, and for how long. */
+  reveal?: { fetch: (path: YamlPath) => Promise<string>; timeout: number; onReveal?: (path: YamlPath) => void }
 }
 
 type Attrs = Record<string, string | boolean | number | undefined>
@@ -83,6 +93,10 @@ export class TreeMode {
   private ctx!: TreeContext
   /** Folding the user chose, by path key: true = open. */
   private open = new Map<string, boolean>()
+  /** What the user typed in secret fields, by path key: shown again (masked) while the document holds it. */
+  private secretTyped = new Map<string, string>()
+  /** The timers of revealed secrets, cleared on every redraw. */
+  private timers = new Set<ReturnType<typeof setTimeout>>()
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'vye-tree', { role: 'tree' })
@@ -108,6 +122,8 @@ export class TreeMode {
     const active = document.activeElement as HTMLElement | null
     const focus = active && this.root.contains(active) ? { path: active.closest<HTMLElement>('[data-path]')?.dataset.path, role: active.dataset.role } : null
 
+    for (const timer of this.timers) clearTimeout(timer)
+    this.timers.clear()
     this.root.replaceChildren()
     // Problems on the document itself
     for (const pb of ctx.problems.get('') ?? []) this.root.appendChild(problemEl(pb, ' vye-problem-root'))
@@ -309,6 +325,8 @@ export class TreeMode {
       return select
     }
 
+    if (isSecret(schema) && type === 'string') return this.renderSecret(value, path, schema!, readOnly)
+
     if (type === 'boolean') {
       const box = el('input', 'vye-input vye-checkbox', { type: 'checkbox', disabled: readOnly, 'data-role': 'value' })
       box.checked = value === true
@@ -350,6 +368,99 @@ export class TreeMode {
       set(input.value)
     })
     return this.typed(input, value === null ? 'null' : 'string')
+  }
+
+  /**
+   * A secret: a masked input that starts empty (the value in place is never
+   * put in it); left empty, the document does not change. Its button shows or
+   * hides what the user typed or, on an empty field and with `reveal`, fetches
+   * the current value and shows it in this field only, read only, for a while.
+   * A revealed value is never written to the document.
+   */
+  private renderSecret(value: unknown, path: YamlPath, schema: JsonSchema, readOnly: boolean): HTMLElement {
+    const { labels, translate, reveal } = this.ctx
+    const id = pathKey(path)
+    // The user's own typing, while the document still holds it
+    const mine = this.secretTyped.get(id)
+    if (mine !== undefined && mine !== value) this.secretTyped.delete(id)
+    const hint = schema['x-placeholder'] ?? schema.description
+    const placeholder = hint ? translate(hint) : labels.secretPlaceholder
+    const input = el('input', 'vye-input vye-string vye-secret-input', {
+      type: 'password',
+      autocomplete: 'new-password',
+      spellcheck: 'false',
+      disabled: readOnly,
+      placeholder,
+      'data-role': 'value',
+    })
+    input.value = this.secretTyped.get(id) ?? ''
+    input.addEventListener('change', () => {
+      if (input.readOnly || input.value === '') return
+      this.secretTyped.set(id, input.value)
+      this.ctx.edit((t) => setValue(t, path, input.value))
+    })
+    const wrap = el('span', 'vye-secret', { 'data-secret': '' })
+    wrap.appendChild(this.ctx.variant === 'form' ? input : this.fitSecret(input))
+
+    const btn = el('button', 'vye-secret-toggle', { type: 'button', 'data-role': 'secret-toggle', 'aria-pressed': 'false' }, '👁')
+    let revealed = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const label = () => {
+      const text = revealed || input.type === 'text' ? labels.secretHide : input.value === '' && reveal ? labels.secretReveal : labels.secretShow
+      btn.title = text
+      btn.setAttribute('aria-label', text)
+      btn.setAttribute('aria-pressed', String(revealed || input.type === 'text'))
+      btn.disabled = !revealed && input.value === '' && !reveal
+    }
+    const hide = () => {
+      if (timer) clearTimeout(timer), this.timers.delete(timer)
+      timer = undefined
+      revealed = false
+      input.readOnly = false
+      input.value = ''
+      input.type = 'password'
+      wrap.classList.remove('vye-secret-revealed')
+      label()
+    }
+    btn.addEventListener('click', async () => {
+      if (revealed) return hide()
+      if (input.value !== '') {
+        input.type = input.type === 'password' ? 'text' : 'password'
+        return label()
+      }
+      if (!reveal) return
+      btn.disabled = true
+      let secret: string
+      try {
+        secret = await reveal.fetch(path)
+      } catch {
+        btn.disabled = false
+        btn.title = labels.secretRevealFailed
+        return
+      }
+      // Redrawn meanwhile: this field is gone
+      if (!input.isConnected) return
+      reveal.onReveal?.(path)
+      revealed = true
+      input.readOnly = true
+      input.type = 'text'
+      input.value = secret
+      wrap.classList.add('vye-secret-revealed')
+      timer = setTimeout(hide, reveal.timeout)
+      this.timers.add(timer)
+      label()
+    })
+    input.addEventListener('input', label)
+    label()
+    if (!readOnly || reveal) wrap.appendChild(btn)
+    return wrap
+  }
+
+  /** tree: a secret input coloured as a string, as wide as its text. */
+  private fitSecret(input: HTMLInputElement): HTMLInputElement {
+    input.classList.add('vye-t-string')
+    fitWidth(input)
+    return input
   }
 
   /** tree: the value coloured by its type, and an input as wide as its text. */

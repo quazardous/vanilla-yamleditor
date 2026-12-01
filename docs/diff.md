@@ -20,6 +20,8 @@ diff.summary() // { identical, added, removed, changes, paths: [['filters', 'par
 | `collapseUnchanged` | fold long unchanged stretches (default `true`) |
 | `mainMenuBar` | the bar: views, previous / next change, summary, changed keys (default `true`) |
 | `labels` | its texts, to translate |
+| `secretPaths` | paths whose values are masked, `['api.token', ['db', 'password']]`, see below |
+| `schema` | also mask the secrets this schema marks (`format: 'password'`, `writeOnly`); off unless given |
 | `onChangeView` | `(view)` |
 
 Methods: `update({ original?, modified? })`, `updateProps(props)`, `summary()`, `next()`, `previous()`, `revealPath(path)`, `destroy()`.
@@ -35,3 +37,15 @@ diffYaml(savedText, editor.get()) // { identical, added, removed, changes, chunk
 ```
 
 `changedPaths(a, b)`, in the main entry, does the same on two plain values.
+
+## Secrets
+
+Nothing is masked by default. With `secretPaths`, the values at those paths are replaced on both sides before the comparison: `••••••`, and `•••••• (changed)` in the text after when the value changed (`labels.secretHidden`, `labels.secretChanged`). Comments and layout stay. With `schema` as well, the secrets it marks are masked too. A changed secret still counts in `paths`, by its path only.
+
+```js
+createYamlDiff({ target, props: { original, modified, secretPaths: ['api.token'] } })
+diffYaml(original, modified, { secretPaths: ['api.token'], schema }) // chunks are offsets in the masked texts
+maskSecrets(original, modified, { secretPaths: ['api.token'] }) // { original, modified }, masked
+```
+
+A side that does not parse is masked line by line: every `key: …` whose key ends a secret path, with the lines under it.

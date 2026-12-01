@@ -68,6 +68,14 @@ export interface YamlEditorProps {
   translate?: (text: string) => string
   onChange?: (content: string, status: YamlEditorStatus) => void
   onChangeMode?: (mode: YamlEditorMode) => void
+  /** Secret fields: may the user see a value in place (see YamlDocumentProps.canReveal). Default false. */
+  canReveal?: boolean
+  /** Fetch a secret's value for the user who asked to see it. */
+  revealSecret?: (path: YamlPath) => Promise<string>
+  /** How long a revealed secret stays shown, in ms. Default 30000. */
+  revealTimeout?: number
+  /** A secret was revealed (its path, never its value). */
+  onReveal?: (path: YamlPath) => void
   /** A refused edit (e.g. renaming to an existing key). Default: console.warn. */
   onError?: (error: Error) => void
 }
@@ -256,7 +264,7 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
 
 /** The editor's props that belong to its document; `next`: only those given. */
 function documentProps(p: YamlEditorProps, next: Partial<YamlEditorProps> = p) {
-  const keys = ['content', 'schema', 'validator', 'problems', 'lint', 'schemaMessages', 'translate', 'onChange', 'onError'] as const
+  const keys = ['content', 'schema', 'validator', 'problems', 'lint', 'schemaMessages', 'translate', 'onChange', 'onError', 'canReveal', 'revealSecret', 'revealTimeout', 'onReveal'] as const
   const out: Record<string, unknown> = {}
   for (const key of keys) if (key in next) out[key] = p[key]
   if ('labels' in next || next === p) out.labels = { ...defaultLabels, ...p.labels }
