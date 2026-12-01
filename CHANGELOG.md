@@ -1,5 +1,12 @@
 # @quazardous/vanilla-yamleditor
 
+## 0.10.0
+
+### Minor Changes
+
+- 452041e: A set secret, in the form and the tree, reads as a value: 🔒 and its mask, « set », 👁 (with `canReveal`) and Replace, no longer a mask in an empty input's placeholder. Replace opens the empty masked input, with Cancel and « Will replace the current secret » once typed. New labels `secretSet`, `secretReplace`, `secretCancel`, `secretNew`, `secretWillReplace`.
+- a83c25b: The text view hides a secret's value too: the host's value shows as a lock and its mask (`🔒 ••••••••`), a click selects it to type over it, a value typed since is shown underlined. New label `secretText`.
+
 ## 0.9.0
 
 ### Minor Changes
