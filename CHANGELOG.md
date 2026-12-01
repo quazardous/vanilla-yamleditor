@@ -1,5 +1,15 @@
 # @quazardous/vanilla-yamleditor
 
+## 0.11.0
+
+### Minor Changes
+
+- 61e3489: Text view: each secret's line has a marker in the gutter (🔒, `labels.secretText` as tooltip, for the host's rule). With `canReveal` and `revealSecret` it is 👁: a click shows the value in a read-only bubble under the line, never written into the text, until `revealTimeout`, Escape, a second click or an edit; `onReveal(path)` follows (#5660).
+
+### Patch Changes
+
+- e5f94a0: A revealed secret, however long, shows whole: it wraps on its line instead of being cut to the mask's width (#5659).
+
 ## 0.10.0
 
 ### Minor Changes
