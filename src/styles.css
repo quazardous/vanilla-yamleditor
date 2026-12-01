@@ -326,6 +326,7 @@
 
 /* A set secret reads as a value: the lock and the mask, its state, its buttons */
 .vye-secret-shown {
+  min-width: 0;
   font-family: var(--vye-mono);
   white-space: nowrap;
   overflow: hidden;
@@ -354,6 +355,10 @@
 }
 
 .vye-secret-revealed .vye-secret-shown {
+  /* A revealed value, however long, shows whole: it wraps */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: visible;
   padding: 0 0.3rem;
   border: 1px dashed var(--vye-border);
   border-radius: var(--vye-radius);

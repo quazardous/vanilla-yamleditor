@@ -236,6 +236,17 @@ describe('a secret field', () => {
     expect(shown(target, 'api.client_secret')!.textContent).toBe('🔒 ••••••••')
   })
 
+  it('in the tree, a long revealed value is shown whole (no input sized to the mask)', async () => {
+    const long = 'Atzr|' + 'x'.repeat(400)
+    const { target } = mount({ mode: 'tree', canReveal: true, revealSecret: async () => long, secretMask: () => 'Atzr|IwEBIBqN…' })
+    toggle(target, 'api.token')!.click()
+    await flush()
+    const el = shown(target, 'api.token')!
+    expect(el.textContent).toBe(long)
+    expect(el.closest('.vye-secret')!.classList.contains('vye-secret-revealed')).toBe(true)
+    expect(target.querySelector('[data-path="api.token"] input')).toBeNull()
+  })
+
   it('hides a revealed value on the next click', async () => {
     const { target } = mount({ canReveal: true, revealSecret: async () => 'v' })
     toggle(target, 'api.token')!.click()
