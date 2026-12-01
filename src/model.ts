@@ -285,13 +285,22 @@ function replaceValue(text: string, doc: Document, path: YamlPath, loc: Located,
   if (pair) {
     const key = pair.key as Node
     const colon = text.indexOf(':', key.range![1])
-    const end = node?.range ? node.range[1] : colon + 1
+    const end = node?.range ? valueEnd(text, node) : colon + 1
     return text.slice(0, colon + 1) + mapValueText(value, column(text, key.range![0]), style) + text.slice(end)
   }
   // A block sequence item
   const start = node!.range![0]
   const dash = text.lastIndexOf('-', start - 1)
-  return text.slice(0, dash + 2) + seqValueText(value, column(text, dash), style) + text.slice(node!.range![1])
+  return text.slice(0, dash + 2) + seqValueText(value, column(text, dash), style) + text.slice(valueEnd(text, node!))
+}
+
+/** Where a value ends in the text: a block scalar's range takes its line breaks, which stay. */
+function valueEnd(text: string, node: Node): number {
+  let end = node.range![1]
+  if (isScalar(node) && (node.type === Scalar.BLOCK_LITERAL || node.type === Scalar.BLOCK_FOLDED)) {
+    while (end > node.range![0] && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--
+  }
+  return end
 }
 
 function replaceFlow(text: string, doc: Document, path: YamlPath, value: unknown, style: Style): string {

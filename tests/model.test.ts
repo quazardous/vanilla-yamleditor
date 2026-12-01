@@ -38,6 +38,12 @@ describe('parseYaml', () => {
 })
 
 describe('setValue keeps the rest of the text', () => {
+  it('replaces a block scalar and keeps the line break after it', () => {
+    expect(setValue('a:\n  key: |\n    l1\n    l2\nb: 1\n', ['a', 'key'], 'x')).toBe('a:\n  key: x\nb: 1\n')
+    expect(setValue('a:\n  key: >\n    l1\n', ['a', 'key'], 'x')).toBe('a:\n  key: x\n')
+    expect(setValue('- |\n  l1\n- 2\n', [0], 'x')).toBe('- x\n- 2\n')
+  })
+
   it('changes a scalar in place, its comment kept', () => {
     const out = setValue(CONF, ['filters', 'paris', 'enabled'], false)
     expect(changedLines(CONF, out)).toEqual({ removed: ['    enabled: true   # inline'], added: ['    enabled: false   # inline'] })
