@@ -1,7 +1,8 @@
 /**
- * Secrets masked in two YAML texts, before any comparison: in the main entry,
- * so that a host with its own diff rendering masks them without the diff
- * code. createYamlDiff and diffYaml (…/diff) use it.
+ * Secrets: masked in two YAML texts before any comparison (maskSecrets, in
+ * the main entry so that a host with its own diff rendering needs no diff
+ * code; createYamlDiff and diffYaml use it), and the masks a secret field
+ * shows when it holds a value (secretMasks, resolveSecretMask).
  */
 import { locate, parseYaml, pathKey, setValue, toPath, valueAt, type YamlPath } from './model'
 import { secretPaths as schemaSecretPaths, type JsonSchema } from './schema'
@@ -86,4 +87,64 @@ export function maskSecrets(original: string, modified: string, options: YamlSec
     original: mask(original, a.errors.length > 0, () => hidden),
     modified: mask(modified, b.errors.length > 0, (path) => (same(path) ? hidden : changed)),
   }
+}
+
+/** What a secret field shows when it holds a value; null: no mask (its help shows). */
+export type YamlSecretMaskFn = (value: unknown, path: YamlPath) => string | null
+
+/** A built-in mask by name (see secretMasks), or a function of your own. */
+export type YamlSecretMask = keyof typeof secretMasks | YamlSecretMaskFn
+
+/**
+ * The `secretMask` prop: one mask for every secret, or masks by path
+ * (`'api.token'`, `'stores.*.password'`, `'keys[*]'`: `*` is any key or
+ * index). A secret no path matches gets `full`.
+ */
+export type YamlSecretMaskOption = YamlSecretMask | Record<string, YamlSecretMask>
+
+const DOTS = '••••••••'
+const isEmpty = (value: unknown) => value === null || value === undefined || value === ''
+
+/**
+ * The built-in masks. Each one gets the value in place and shows only what
+ * it says:
+ * - `full`: the same dots for any value (the default);
+ * - `api`: an API key's prefix, letters only (`foo-`, `sk_live_`), then the
+ *   dots: `foo-••••••••`; no prefix, or one that would be most of the value:
+ *   the dots;
+ * - `none`: no mask, the field shows its help as if empty.
+ */
+export const secretMasks = {
+  full: (value: unknown): string | null => (isEmpty(value) ? null : DOTS),
+  api: (value: unknown): string | null => {
+    if (isEmpty(value)) return null
+    const text = String(value)
+    const prefix = /^[a-z]{1,10}[-_](?:[a-z]{1,10}[-_])?/i.exec(text)?.[0] ?? ''
+    return (prefix.length * 2 <= text.length ? prefix : '') + DOTS
+  },
+  none: (): string | null => null,
+} satisfies Record<string, YamlSecretMaskFn>
+
+/** A path pattern's segments: `a.*.b`, `a[*]`, `a[0]`. */
+const patternOf = (key: string): (string | number)[] => toPath(key.replace(/\[\*\]/g, '.*'))
+const matches = (pattern: (string | number)[], path: YamlPath) =>
+  pattern.length === path.length && pattern.every((seg, i) => seg === '*' || seg === path[i])
+
+/**
+ * The mask a secret at a path gets from the `secretMask` prop: the exact path
+ * first, then the pattern with the fewest `*`, then `full`. An unknown name is
+ * `full`.
+ */
+export function resolveSecretMask(option: YamlSecretMaskOption | undefined, path: YamlPath): YamlSecretMaskFn {
+  const fn = (mask: YamlSecretMask | undefined): YamlSecretMaskFn =>
+    typeof mask === 'function' ? mask : (secretMasks as Record<string, YamlSecretMaskFn>)[mask ?? 'full'] ?? secretMasks.full
+  if (option === undefined || typeof option === 'function' || typeof option === 'string') return fn(option)
+  let best: { mask: YamlSecretMask; wild: number } | null = null
+  for (const [key, mask] of Object.entries(option)) {
+    const pattern = patternOf(key)
+    if (!matches(pattern, path)) continue
+    const wild = pattern.filter((seg) => seg === '*').length
+    if (!best || wild < best.wild) best = { mask, wild }
+  }
+  return fn(best?.mask)
 }

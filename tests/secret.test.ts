@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { createYamlEditor, isSecret, maskSecrets as maskFromMain, secretPaths, type JsonSchema, type YamlEditor, type YamlEditorProps } from '../src/index'
+import { createYamlEditor, isSecret, maskSecrets as maskFromMain, resolveSecretMask, secretMasks, secretPaths, type JsonSchema, type YamlEditor, type YamlEditorProps } from '../src/index'
 import { createYamlDiff, diffYaml, maskSecrets, type YamlDiff } from '../src/diff'
 
 const CONTENT = `# the api
@@ -66,6 +66,33 @@ describe('isSecret / secretPaths', () => {
   })
 })
 
+describe('secret masks', () => {
+  it('full: the same dots for any value, nothing for an empty one', () => {
+    expect(secretMasks.full('x')).toBe('••••••••')
+    expect(secretMasks.full('a much longer secret')).toBe('••••••••')
+    expect(secretMasks.full('')).toBeNull()
+    expect(secretMasks.full(null)).toBeNull()
+  })
+
+  it('api: a letters-only prefix, never most of the value', () => {
+    expect(secretMasks.api('foo-a1b2c3d4')).toBe('foo-••••••••')
+    expect(secretMasks.api('sk_live_9f8e7d6c5b4a')).toBe('sk_live_••••••••')
+    expect(secretMasks.api('a1b2c3d4')).toBe('••••••••')
+    expect(secretMasks.api('abc-de')).toBe('••••••••')
+    expect(secretMasks.api('')).toBeNull()
+  })
+
+  it('by path: the exact path first, then the fewest wildcards, else full', () => {
+    const option = { 'stores.*.password': 'none', 'stores.paris.password': 'api', 'keys[*]': 'api' } as const
+    expect(resolveSecretMask(option, ['stores', 'paris', 'password'])).toBe(secretMasks.api)
+    expect(resolveSecretMask(option, ['stores', 'lyon', 'password'])).toBe(secretMasks.none)
+    expect(resolveSecretMask(option, ['keys', 3])).toBe(secretMasks.api)
+    expect(resolveSecretMask(option, ['other'])).toBe(secretMasks.full)
+    expect(resolveSecretMask(undefined, ['x'])).toBe(secretMasks.full)
+    expect(resolveSecretMask('api', ['x'])).toBe(secretMasks.api)
+  })
+})
+
 describe('a secret field', () => {
   it('is a masked input that starts empty, whatever the document holds', () => {
     const { target } = mount()
@@ -108,6 +135,23 @@ describe('a secret field', () => {
     expect(field(target, 'api.token').placeholder).toBe('foo-••••••••')
     expect(field(target, 'api.client_secret').placeholder).toBe('••••••••')
     expect(target.querySelector('.vye-tree')!.innerHTML).not.toContain('a1b2c3d4')
+  })
+
+  it('takes a built-in mask by name, or masks by path', () => {
+    const content = 'api:\n  url: u\n  token: foo-a1b2c3d4\n  client_secret: sk_live_9f8e7d6c5b4a\n'
+    let { target } = mount({ content, secretMask: 'api' })
+    expect(field(target, 'api.token').placeholder).toBe('foo-••••••••')
+    expect(field(target, 'api.client_secret').placeholder).toBe('sk_live_••••••••')
+    editor!.destroy()
+    ;({ target } = mount({ content, secretMask: { 'api.token': 'api', 'api.*': 'none' } }))
+    expect(field(target, 'api.token').placeholder).toBe('foo-••••••••')
+    // 'none': no mask, the help shows
+    expect(field(target, 'api.client_secret').placeholder).toBe('The client secret')
+    editor!.destroy()
+    ;({ target } = mount({ content, secretMask: { 'other.path': 'api' } }))
+    // No path matches: full
+    expect(field(target, 'api.token').placeholder).toBe('••••••••')
+    expect(target.querySelector('.vye-tree')!.innerHTML).not.toMatch(/a1b2c3d4|9f8e7d6c5b4a/)
   })
 
   it('a host mask that throws falls back to the dots', () => {

@@ -9,6 +9,7 @@
  */
 import { YamlEditError, lintYaml, parseYaml, toPath, type ParsedYaml, type YamlLint, type YamlPath, type YamlSyntaxError } from './model'
 import { defaultSchemaMessages, validate, type JsonSchema, type SchemaMessages, type YamlProblem, type YamlProblemInput } from './schema'
+import type { YamlSecretMaskOption } from './secrets'
 
 export interface YamlStatus {
   /** The plain value; undefined while there are syntax errors. */
@@ -49,13 +50,14 @@ export interface YamlDocumentProps {
   onChange?: (content: string, status: YamlStatus) => void
   /**
    * Secret fields: what one shows when the document holds a value, so that a
-   * set secret is told from an empty one. Default: the same dots (`••••••••`)
-   * for any value, nothing (the help) for an empty one. Return null for
-   * nothing. It gets the value in place: what it returns is in the page, so
-   * keep it from telling the secret (a hint such as its last characters is
-   * the host's call).
+   * set secret is told from an empty one. A built-in mask (`'full'`, the
+   * default: `••••••••`; `'api'`: `foo-••••••••`; `'none'`), a function
+   * `(value, path) => string | null`, or masks by path
+   * (`{ 'api.token': 'api', 'stores.*.password': 'full' }`). A function gets
+   * the value in place and what it returns is in the page: keep it from
+   * telling the secret.
    */
-  secretMask?: (value: unknown, path: YamlPath) => string | null
+  secretMask?: YamlSecretMaskOption
   /**
    * Secret fields (`format: 'password'` / `writeOnly`): may the user see the
    * value in place? Default false. The tree and form views then offer, on each

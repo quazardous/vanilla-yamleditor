@@ -50,7 +50,7 @@ For several views of the same document at once, in elements of your own, see [Ad
 | `onChange` | `(text, status)` after each edit by the user |
 | `onChangeMode` | `(mode)` |
 | `onError` | `(error)`: a refused edit, such as renaming a key to one that exists |
-| `secretMask` | `(value, path) => string \| null`: what a secret field shows when it holds a value (default `••••••••`); see [Schema](schema.md) |
+| `secretMask` | what a secret field shows when it holds a value: `'full'` (default, `••••••••`), `'api'` (`foo-••••••••`), `'none'`, a function, or masks by path; see [Schema](schema.md) |
 | `canReveal`, `revealSecret`, `revealTimeout`, `onReveal` | secret fields: may the user see a value in place, how to fetch it, for how long, and a log hook; see [Schema](schema.md) |
 
 Besides syntax errors, the editor warns (`severity: 'warning'`, in `status().problems`, never blocking) on valid YAML that was hardly meant: `port :: 8080` is the key `port :`, since a `:` only ends a key before a space or the end of the line; a quoted key with spaces around it. The messages are in `labels` (`colonKey`, `spacedKey`).

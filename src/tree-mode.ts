@@ -92,8 +92,6 @@ const suggestionsOf = (schema: JsonSchema | undefined): string[] => {
 
 let datalistSeq = 0
 
-/** A secret field's default mask: the same dots for any value, nothing for an empty one. */
-export const defaultSecretMask = (value: unknown): string | null => (value === null || value === undefined || value === '' ? null : '••••••••')
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isCollection = (v: unknown) => v !== null && typeof v === 'object'

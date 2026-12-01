@@ -18,13 +18,14 @@ A subset of JSON Schema, enough for configuration files:
 **Secrets.** A string marked `format: 'password'` or `writeOnly: true` (a password, an API token) is a masked input (`autocomplete="new-password"`) that **starts empty**: the value in place, or a marker your server puts there (`«secret»`), is never put in it.
 
 - **Set or not, at a glance.** When the document holds a value, the field shows a mask in its place: `••••••••` by default, the same for any value. An empty secret (`null`, `""`) shows its help instead: the schema's `x-placeholder` (« set on 2026-11-20; unchanged if empty »), else its `description`, else `labels.secretPlaceholder`; with a mask, that help is the field's tooltip and, in the form, under it.
-- **Your own mask**: `secretMask: (value, path) => string | null` (null: no mask). It gets the value in place and what it returns is in the page, so keep it from telling the secret. For API keys that start with `foo-`:
+- **Choose the mask** with `secretMask`:
+  - a built-in one (`secretMasks`): `'full'`, the default, the same dots for any value; `'api'`, an API key's letters-only prefix then the dots (`foo-••••••••`, `sk_live_••••••••`; no prefix, or one that would be most of the value: the dots); `'none'`, no mask (the help shows, as if empty);
+  - a function `(value, path) => string | null` (null: no mask). It gets the value in place and what it returns is in the page, so keep it from telling the secret;
+  - masks **by path**: `*` is any key or index, the exact path wins, then the pattern with the fewest `*`; a secret no path matches gets `'full'`.
 
 ```js
-secretMask: (value) => {
-  if (typeof value !== 'string' || !value) return null
-  return `${/^[a-z]+-/.exec(value)?.[0] ?? ''}••••••••` // foo-••••••••
-}
+secretMask: 'api'
+secretMask: { 'api.token': 'api', 'stores.*.password': 'full', 'webhooks[*].secret': (v) => (v ? '[set]' : null) }
 ```
 
 - Left empty, the field changes nothing. A value typed in it replaces the one in the document; the field keeps it, masked, and its 👁 button shows or hides what was typed.

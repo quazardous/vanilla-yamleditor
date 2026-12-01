@@ -11,6 +11,7 @@
 import { createYamlDocument, defaultDocumentLabels, type YamlDocument, type YamlDocumentLabels, type YamlStatus } from './document'
 import type { ParsedYaml, YamlPath } from './model'
 import type { JsonSchema, SchemaMessages, YamlProblemInput } from './schema'
+import type { YamlSecretMaskOption } from './secrets'
 import { defaultViewLabels, mountTextView, mountTreeView, type YamlViewLabels } from './views'
 
 export type YamlEditorMode = 'text' | 'tree' | 'form'
@@ -68,8 +69,8 @@ export interface YamlEditorProps {
   translate?: (text: string) => string
   onChange?: (content: string, status: YamlEditorStatus) => void
   onChangeMode?: (mode: YamlEditorMode) => void
-  /** What a secret field shows when it holds a value (see YamlDocumentProps.secretMask). Default fixed dots. */
-  secretMask?: (value: unknown, path: YamlPath) => string | null
+  /** What a secret field shows when it holds a value: `'full'` (default), `'api'`, `'none'`, a function, or masks by path (see YamlDocumentProps.secretMask). */
+  secretMask?: YamlSecretMaskOption
   /** Secret fields: may the user see a value in place (see YamlDocumentProps.canReveal). Default false. */
   canReveal?: boolean
   /** Fetch a secret's value for the user who asked to see it. */

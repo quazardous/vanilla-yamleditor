@@ -6,7 +6,8 @@
 import type { YamlDocument } from './document'
 import { cssPath, locate, pathKey, rangeAt, type YamlPath } from './model'
 import { TextMode, type TextMarker } from './text-mode'
-import { TreeMode, defaultSecretMask, type TreeLabels, type TreeProblem, type TreeVariant } from './tree-mode'
+import { TreeMode, type TreeLabels, type TreeProblem, type TreeVariant } from './tree-mode'
+import { resolveSecretMask, secretMasks } from './secrets'
 
 export interface YamlViewLabels extends TreeLabels {
   /** The tree and the form, while the text does not parse. */
@@ -169,12 +170,11 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       translate: translate ?? ((s) => s),
       edit: (change) => void doc.edit(change, view),
       secretMask: (value, path) => {
-        // The host's mask, else the fixed dots; a mask that fails shows the dots
-        if (!secretMask) return defaultSecretMask(value)
+        // The mask for this path (the host's, a built-in one, else the dots); one that fails shows the dots
         try {
-          return secretMask(value, path)
+          return resolveSecretMask(secretMask, path)(value, path)
         } catch {
-          return defaultSecretMask(value)
+          return secretMasks.full(value)
         }
       },
       reveal: canReveal && revealSecret ? { fetch: revealSecret, timeout: revealTimeout ?? 30000, onReveal } : undefined,
