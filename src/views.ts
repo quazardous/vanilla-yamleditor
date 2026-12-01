@@ -6,7 +6,7 @@
 import type { YamlDocument } from './document'
 import { cssPath, locate, pathKey, rangeAt, valueAt, type ParsedYaml, type YamlPath } from './model'
 import { secretPaths } from './schema'
-import { TextMode, type TextMarker, type TextSecret } from './text-mode'
+import { TextMode, type TextMarker, type TextReveal, type TextSecret } from './text-mode'
 import { TreeMode, type TreeLabels, type TreeProblem, type TreeVariant } from './tree-mode'
 import { resolveSecretMask, secretMasks } from './secrets'
 
@@ -36,7 +36,7 @@ export const defaultViewLabels: YamlViewLabels = {
   secretCancel: 'Cancel',
   secretNew: 'New value (unchanged if empty)',
   secretWillReplace: 'Will replace the current secret',
-  secretText: 'A secret: click to select it, then type to replace it',
+  secretText: 'A secret: left as is, it is kept; select it and type to replace it',
   unparsable: (n) => `The document does not parse (${n === 1 ? '1 syntax error' : `${n} syntax errors`}): fix it in the text`,
 }
 
@@ -122,6 +122,20 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
     return { from: range[0], to, text: parsed.text.slice(range[0], to) }
   }
 
+  // The gutter's 👁, on the host's terms (the same props as the tree); a new option only when one changed
+  let reveal: { key: unknown[]; value: TextReveal | null } = { key: [], value: null }
+  function revealOf(): TextReveal | null {
+    const { canReveal, revealSecret, revealTimeout, onReveal } = doc.props()
+    const key = [canReveal, revealSecret, revealTimeout, onReveal, labels]
+    if (key.length === reveal.key.length && key.every((k, i) => k === reveal.key[i])) return reveal.value
+    const value: TextReveal | null =
+      canReveal && revealSecret
+        ? { fetch: revealSecret, timeout: revealTimeout ?? 30000, onReveal, label: labels.secretReveal, hideLabel: labels.secretHide, failedLabel: labels.secretRevealFailed }
+        : null
+    reveal = { key, value }
+    return value
+  }
+
   function secrets() {
     const parsed = doc.parsed()
     const { schema, secretMask } = doc.props()
@@ -139,9 +153,10 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
           mask = secretMasks.full(value)
         }
         const hidden = !given.errors.length && source(given, path)?.text === here.text
-        out.push({ from: here.from, to: here.to, hidden, mask, title: labels.secretText })
+        out.push({ from: here.from, to: here.to, hidden, mask, title: labels.secretText, path })
       }
     }
+    text.setReveal(revealOf())
     text.setSecrets(out)
   }
 

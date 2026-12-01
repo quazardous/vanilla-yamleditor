@@ -375,3 +375,66 @@ describe('secrets in the text view', () => {
     expect(target.querySelectorAll('[data-role="secret-mask"]')).toHaveLength(2)
   })
 })
+
+describe('the text view gutter', () => {
+  const markers = (target: HTMLElement) => [...target.querySelectorAll<HTMLElement>('.vye-text [data-role="secret-marker"]')]
+  const press = (el: HTMLElement) => el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+
+  it('marks each secret line with a lock, the rule as its tooltip, no reveal without the host', () => {
+    const { target, editor } = mount({ mode: 'text' })
+    editor.setMode('text')
+    const m = markers(target)
+    expect(m).toHaveLength(2)
+    expect(m.map((x) => x.textContent)).toEqual(['🔒', '🔒'])
+    expect(m[0].title).toBe('A secret: left as is, it is kept; select it and type to replace it')
+    press(m[0])
+    expect(target.querySelector('[data-role="secret-revealed"]')).toBeNull()
+  })
+
+  it('with canReveal, 👁 shows the value under its line, read only, outside the text, for a while', async () => {
+    const revealSecret = vi.fn(async () => 'the-real-value')
+    const onReveal = vi.fn()
+    const onChange = vi.fn()
+    const { target, editor } = mount({ mode: 'text', canReveal: true, revealSecret, onReveal, onChange, revealTimeout: 50, labels: { secretText: 'Kept unless replaced; a removed key comes back' } })
+    editor.setMode('text')
+    const m = markers(target)
+    expect(m.map((x) => x.textContent)).toEqual(['👁', '👁'])
+    expect(m[0].title).toContain('Kept unless replaced; a removed key comes back')
+    press(m[0])
+    await flush()
+    expect(revealSecret).toHaveBeenCalledWith(['api', 'token'])
+    expect(onReveal).toHaveBeenCalledWith(['api', 'token'])
+    expect(target.querySelector('[data-role="secret-revealed"]')!.textContent).toBe('the-real-value')
+    expect(target.querySelector('.vye-text .cm-content')!.textContent).not.toContain('the-real-value')
+    expect(editor.get()).toBe(CONTENT)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(markers(target)[0].dataset.state).toBe('revealed')
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(target.querySelector('[data-role="secret-revealed"]')).toBeNull()
+    expect(markers(target)[0].dataset.state).toBe('revealable')
+  })
+
+  it('a second click hides it; a refused reveal shows nothing and says so', async () => {
+    let refuse = false
+    const revealSecret = async () => {
+      if (refuse) throw new Error('403')
+      return 'v'
+    }
+    const onReveal = vi.fn()
+    const { target, editor } = mount({ mode: 'text', canReveal: true, revealSecret, onReveal })
+    editor.setMode('text')
+    press(markers(target)[0])
+    await flush()
+    expect(target.querySelector('[data-role="secret-revealed"]')).not.toBeNull()
+    press(markers(target)[0])
+    await flush()
+    expect(target.querySelector('[data-role="secret-revealed"]')).toBeNull()
+    refuse = true
+    onReveal.mockClear()
+    press(markers(target)[1])
+    await flush()
+    expect(target.querySelector('[data-role="secret-revealed"]')).toBeNull()
+    expect(onReveal).not.toHaveBeenCalled()
+    expect(markers(target)[1].dataset.state).toBe('failed')
+  })
+})

@@ -866,3 +866,37 @@
 .vye .vye-secret-value {
   border-bottom: 1px dashed currentColor;
 }
+
+.vye .vye-secret-gutter .cm-gutterElement {
+  padding: 0 0.15rem;
+}
+
+.vye .vye-secret-marker {
+  font-size: 0.8em;
+  opacity: 0.7;
+}
+
+.vye .vye-secret-marker-revealable,
+.vye .vye-secret-marker-revealed,
+.vye .vye-secret-marker-failed {
+  cursor: pointer;
+}
+
+.vye .vye-secret-marker-revealed,
+.vye .vye-secret-marker:hover {
+  opacity: 1;
+}
+
+.vye .vye-secret-marker-failed {
+  text-decoration: line-through;
+}
+
+/* A revealed value under its line: read only, whole, never in the text */
+.vye .vye-secret-tip {
+  max-width: min(40rem, 90vw);
+  padding: 0.2rem 0.45rem;
+  font-family: var(--vye-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

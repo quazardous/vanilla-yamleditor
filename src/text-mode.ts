@@ -1,8 +1,8 @@
 /**
  * The text mode: CodeMirror 6 with YAML colouring, folding and line markers.
  */
-import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
-import { Decoration, type DecorationSet, EditorView, WidgetType, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
+import { Compartment, EditorState, Prec, RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { Decoration, type DecorationSet, EditorView, GutterMarker, WidgetType, drawSelection, gutter, showTooltip, type Tooltip, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint'
@@ -28,7 +28,85 @@ export interface TextSecret {
   /** What a hidden value shows after the lock; null: the lock alone. */
   mask: string | null
   title: string
+  /** Where it is in the document: what `reveal` asks for. */
+  path: (string | number)[]
 }
+
+/** The host's way to see a secret's current value, from the gutter. */
+export interface TextReveal {
+  fetch: (path: (string | number)[]) => Promise<string>
+  timeout: number
+  onReveal?: (path: (string | number)[]) => void
+  /** The marker's tooltip, when it can reveal, when it is shown, when the host refused. */
+  label: string
+  hideLabel: string
+  failedLabel: string
+}
+
+class SecretMarker extends GutterMarker {
+  constructor(
+    readonly icon: string,
+    readonly title: string,
+    readonly state: string,
+    readonly key: string,
+  ) {
+    super()
+  }
+
+  eq(other: SecretMarker): boolean {
+    return other.icon === this.icon && other.title === this.title && other.state === this.state && other.key === this.key
+  }
+
+  toDOM(): Node {
+    const span = document.createElement('span')
+    span.className = `vye-secret-marker vye-secret-marker-${this.state}`
+    span.dataset.role = 'secret-marker'
+    span.dataset.state = this.state
+    span.dataset.secret = this.key
+    span.title = this.title
+    span.textContent = this.icon
+    return span
+  }
+}
+
+const setMarkers = StateEffect.define<RangeSet<GutterMarker>>()
+const markerField = StateField.define<RangeSet<GutterMarker>>({
+  create: () => RangeSet.empty,
+  update(value, tr) {
+    let next = tr.docChanged ? value.map(tr.changes) : value
+    for (const effect of tr.effects) if (effect.is(setMarkers)) next = effect.value
+    return next
+  },
+})
+
+/** A revealed value: a read-only bubble under its line, never in the text. */
+const setRevealed = StateEffect.define<{ pos: number; value: string } | null>()
+const revealedField = StateField.define<Tooltip | null>({
+  create: () => null,
+  update(value, tr) {
+    // Any edit hides it
+    let next = tr.docChanged ? null : value
+    for (const effect of tr.effects)
+      if (effect.is(setRevealed)) {
+        const shown = effect.value
+        next = shown
+          ? {
+              pos: shown.pos,
+              above: false,
+              create: () => {
+                const dom = document.createElement('div')
+                dom.className = 'vye-secret-tip'
+                dom.dataset.role = 'secret-revealed'
+                dom.textContent = shown.value
+                return { dom }
+              },
+            }
+          : null
+      }
+    return next
+  },
+  provide: (field) => showTooltip.from(field),
+})
 
 class SecretWidget extends WidgetType {
   constructor(
@@ -124,6 +202,12 @@ export class TextMode {
   readonly view: EditorView
   private readonly readOnly = new Compartment()
   private silent = false
+  private secrets: TextSecret[] = []
+  private revealOption: TextReveal | null = null
+  /** The secret shown in its bubble, by path key, and the one the host refused. */
+  private revealed: string | null = null
+  private failed: string | null = null
+  private revealTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly options: TextModeOptions) {
     this.view = new EditorView({ parent: options.parent, state: this.createState(options.text, options.readOnly) })
@@ -148,6 +232,22 @@ export class TextMode {
       this.readOnly.of(readOnlyExtension(readOnly)),
       secretField,
       secretClick,
+      markerField,
+      revealedField,
+      gutter({
+        class: 'vye-secret-gutter',
+        markers: (view) => view.state.field(markerField),
+        domEventHandlers: {
+          mousedown: (_view, _line, event) => {
+            const marker = (event.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-role="secret-marker"]')
+            if (!marker?.dataset.secret) return false
+            void this.toggleReveal(marker.dataset.secret)
+            event.preventDefault()
+            return true
+          },
+        },
+      }),
+      Prec.high(keymap.of([{ key: 'Escape', run: () => this.hideRevealed() }])),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !this.silent) this.options.onChange(update.state.doc.toString())
       }),
@@ -184,8 +284,79 @@ export class TextMode {
     this.view.dispatch(setDiagnostics(this.view.state, diagnostics))
   }
 
+  /** How the gutter reveals a secret; null: it does not. */
+  setReveal(reveal: TextReveal | null): void {
+    if (reveal === this.revealOption) return
+    this.revealOption = reveal
+    this.failed = null
+    if (!reveal) this.hideRevealed()
+    this.drawMarkers()
+  }
+
+  /** The marker on each secret's line: 🔒, 👁 when the host can reveal a value it gave. */
+  private drawMarkers(): void {
+    const doc = this.view.state.doc
+    const builder = new RangeSetBuilder<GutterMarker>()
+    const seen = new Set<number>()
+    for (const s of [...this.secrets].sort((a, b) => a.from - b.from)) {
+      if (s.from > doc.length) continue
+      const line = doc.lineAt(s.from).from
+      if (seen.has(line)) continue
+      seen.add(line)
+      const key = JSON.stringify(s.path)
+      const reveal = s.hidden ? this.revealOption : null
+      let marker: SecretMarker
+      if (!reveal) marker = new SecretMarker('🔒', s.title, 'locked', key)
+      else if (this.revealed === key) marker = new SecretMarker('👁', reveal.hideLabel, 'revealed', key)
+      else if (this.failed === key) marker = new SecretMarker('👁', `${s.title}\n${reveal.failedLabel}`, 'failed', key)
+      else marker = new SecretMarker('👁', `${s.title}\n${reveal.label}`, 'revealable', key)
+      builder.add(line, line, marker)
+    }
+    this.view.dispatch({ effects: setMarkers.of(builder.finish()) })
+  }
+
+  /** The gutter's 👁: ask the host for the value and show it under the line, or hide it. */
+  async toggleReveal(key: string): Promise<void> {
+    const secret = this.secrets.find((s) => JSON.stringify(s.path) === key)
+    const reveal = this.revealOption
+    if (!secret || !secret.hidden || !reveal) return
+    if (this.revealed === key) return void this.hideRevealed()
+    this.hideRevealed()
+    let value: string
+    try {
+      value = await reveal.fetch(secret.path)
+    } catch {
+      this.failed = key
+      return this.drawMarkers()
+    }
+    // The text moved meanwhile: the secret is no longer there
+    const now = this.secrets.find((s) => JSON.stringify(s.path) === key && s.hidden)
+    if (!now || this.revealOption !== reveal) return
+    this.failed = null
+    this.revealed = key
+    reveal.onReveal?.(secret.path)
+    this.view.dispatch({ effects: setRevealed.of({ pos: this.view.state.doc.lineAt(now.from).from, value }) })
+    this.revealTimer = setTimeout(() => this.hideRevealed(), reveal.timeout)
+    this.drawMarkers()
+  }
+
+  /** Hide the revealed value; false when none was shown (Escape goes on). */
+  private hideRevealed(): boolean {
+    if (this.revealTimer) clearTimeout(this.revealTimer)
+    this.revealTimer = undefined
+    if (this.revealed === null) return false
+    this.revealed = null
+    if (this.view.state.field(revealedField, false)) this.view.dispatch({ effects: setRevealed.of(null) })
+    this.drawMarkers()
+    return true
+  }
+
   /** Mark the secrets' values: hide the host's, flag the typed ones. */
   setSecrets(secrets: TextSecret[]): void {
+    // The revealed one went (an edit, a new text): its bubble too
+    if (this.revealed !== null && !this.view.state.field(revealedField)) this.revealed = null
+    if (this.revealTimer && this.revealed === null) clearTimeout(this.revealTimer), (this.revealTimer = undefined)
+    this.secrets = secrets
     const length = this.view.state.doc.length
     const hidden = new RangeSetBuilder<Decoration>()
     const typed = new RangeSetBuilder<Decoration>()
@@ -197,6 +368,7 @@ export class TextMode {
       else typed.add(from, to, Decoration.mark({ class: 'vye-secret-value', attributes: { title: s.title } }))
     }
     this.view.dispatch({ effects: setSecrets.of({ hidden: hidden.finish(), typed: typed.finish() }) })
+    this.drawMarkers()
   }
 
   setReadOnly(readOnly: boolean): void {
@@ -215,6 +387,7 @@ export class TextMode {
   }
 
   destroy(): void {
+    if (this.revealTimer) clearTimeout(this.revealTimer)
     this.view.destroy()
   }
 }

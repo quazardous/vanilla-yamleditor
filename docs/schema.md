@@ -42,7 +42,7 @@ createYamlEditor({ target, props: {
 } })
 ```
 
-- **In the text view**, a secret's value from the host is drawn as a lock and its mask (`🔒 ••••••••`), dashed, with `labels.secretText` as tooltip: the value is not in the page and the cursor steps over it. A click selects it, typing replaces it; a value typed here (in any view) shows as typed, underlined dashed, until the host gives a new text (`content`, `setContent`). The value stays in the editor's text, so copying the selection copies it.
+- **In the text view**, a secret's value from the host is drawn as a lock and its mask (`🔒 ••••••••`), dashed: the value is not in the page and the cursor steps over it. A click selects it, typing replaces it; a value typed here (in any view) shows as typed, underlined dashed, until the host gives a new text (`content`, `setContent`). The value stays in the editor's text, so copying the selection copies it. Each secret's line has a marker in the gutter, 🔒, with `labels.secretText` as its tooltip: say there what your app does with a secret (« Kept unless replaced; a removed key comes back »). With `canReveal` and `revealSecret`, the marker is 👁: a click shows the value in a read-only bubble under the line, never in the text, until `revealTimeout`, Escape, a second click or an edit; `onReveal(path)` follows, and a refused reveal shows nothing (the marker says so).
 
 `isSecret(schema)` and `secretPaths(schema, value)`, in the main entry, tell which values are secrets. For a diff that never shows them, see [Diff](diff.md#secrets).
 
