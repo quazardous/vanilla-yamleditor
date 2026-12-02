@@ -1,5 +1,11 @@
 # @quazardous/vanilla-yamleditor
 
+## 0.11.1
+
+### Patch Changes
+
+- fb08072: Text view: the revealed value is a block under its line that pushes the next lines down, no longer a bubble drawn over the next line (#5664).
+
 ## 0.11.0
 
 ### Minor Changes
