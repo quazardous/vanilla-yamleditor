@@ -1,5 +1,12 @@
 # @quazardous/vanilla-yamleditor
 
+## 0.13.0
+
+### Minor Changes
+
+- 967e090: Dynamic suggestions: a field with `x-suggest: "<source>"` asks the new `suggest` prop, `(source, { path, prefix, document }) => Promise<values>`, on focus and after a pause in the typing; only the last answer counts, a failure goes to `onError`. Merged after the schema's list, each value once. The schema's list is `x-suggestions`, else `examples`: a field with `examples` and no `x-suggestions` now offers them (as qdadm's form does).
+- 45bfa36: Completion in the text view, from the schema: Ctrl+Space (and while typing a key, after `key: `) offers the keys the object does not have yet (the required first, with title and help; a list item follows the variant its discriminator names) and the values a field allows (enum with its labels, the consts of a oneOf, booleans, `x-suggestions` else `examples`, then the `suggest` source). Enter or Tab inserts, with the lines a key needs. On by default with a schema; `completion: false` turns it off. Adds `@codemirror/autocomplete` to the dependencies.
+
 ## 0.12.0
 
 ### Minor Changes
