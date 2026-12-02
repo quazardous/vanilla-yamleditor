@@ -419,6 +419,24 @@ describe('the text view gutter', () => {
     expect(markers(target)[0].dataset.state).toBe('revealable')
   })
 
+  it('reveals a value the host text already holds (the host masks nothing): unmasked, editable, masked again', async () => {
+    const onChange = vi.fn()
+    const { target, editor } = mount({ mode: 'text', canReveal: true, revealSecret: async () => 's3cr3t-old', onChange })
+    editor.setMode('text')
+    expect(lines(target)).not.toContain('s3cr3t-old')
+    press(markers(target)[1])
+    await flush()
+    // The same text: no edit, but no longer covered by the mask
+    expect(editor.get()).toBe(CONTENT)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(lines(target)).toContain('client_secret: s3cr3t-old')
+    expect(markers(target)[1].dataset.state).toBe('revealed')
+    press(markers(target)[1])
+    await flush()
+    expect(lines(target)).not.toContain('s3cr3t-old')
+    expect(markers(target)[1].dataset.state).toBe('revealable')
+  })
+
   it('a revealed value edited stays: a new value', async () => {
     const { target, editor } = mount({ mode: 'text', canReveal: true, revealSecret: async () => 'abc', revealTimeout: 50 })
     editor.setMode('text')

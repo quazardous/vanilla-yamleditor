@@ -317,9 +317,11 @@ export class TextMode {
     const shown = reveal.write(value)
     this.revealed = key
     this.revealedText = { original, shown }
-    this.view.dispatch({ changes: { from: now.from, to: now.to, insert: shown }, annotations: Transaction.addToHistory.of(false) })
+    // The host's text may hold the value already (it masks nothing itself): nothing to write then
+    if (shown !== original) this.view.dispatch({ changes: { from: now.from, to: now.to, insert: shown }, annotations: Transaction.addToHistory.of(false) })
     this.revealTimer = setTimeout(() => this.hideRevealed(), reveal.timeout)
-    this.drawMarkers()
+    // Unmask it (and its marker), whether the text changed or not
+    this.setSecrets(this.secrets)
   }
 
   /** Hide the revealed value: the text before comes back if it was not edited. False when none was shown (Escape goes on). */
@@ -333,8 +335,9 @@ export class TextMode {
     this.revealedText = null
     const secret = this.secrets.find((s) => JSON.stringify(s.path) === key)
     if (secret && text && this.view.state.sliceDoc(secret.from, secret.to) === text.shown)
-      this.view.dispatch({ changes: { from: secret.from, to: secret.to, insert: text.original }, annotations: Transaction.addToHistory.of(false) })
-    this.drawMarkers()
+      if (text.original !== text.shown) this.view.dispatch({ changes: { from: secret.from, to: secret.to, insert: text.original }, annotations: Transaction.addToHistory.of(false) })
+    // Masked again (the text may not have changed)
+    this.setSecrets(this.secrets)
     return true
   }
 
@@ -357,7 +360,8 @@ export class TextMode {
       const from = Math.min(Math.max(s.from, 0), length)
       const to = Math.min(Math.max(s.to, from), length)
       if (to <= from) continue
-      if (s.hidden) hidden.add(from, to, Decoration.replace({ widget: new SecretWidget(s.mask, s.title) }))
+      // A revealed secret is not covered, even when its text is the host's
+      if (s.hidden && JSON.stringify(s.path) !== this.revealed) hidden.add(from, to, Decoration.replace({ widget: new SecretWidget(s.mask, s.title) }))
       else typed.add(from, to, Decoration.mark({ class: 'vye-secret-value', attributes: { title: s.title } }))
     }
     this.view.dispatch({ effects: setSecrets.of({ hidden: hidden.finish(), typed: typed.finish() }) })
