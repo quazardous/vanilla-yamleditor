@@ -11,6 +11,7 @@ import { YamlEditError, lintYaml, parseYaml, toPath, type ParsedYaml, type YamlL
 import { defaultSchemaMessages, validate, type JsonSchema, type SchemaMessages, type YamlProblem, type YamlProblemInput } from './schema'
 import type { YamlSecretMaskOption } from './secrets'
 import type { YamlDecoration } from './decorations'
+import type { YamlSuggestFn } from './suggestions'
 
 export interface YamlStatus {
   /** The plain value; undefined while there are syntax errors. */
@@ -80,6 +81,13 @@ export interface YamlDocumentProps {
    * A new list replaces the last; they never touch the text, the undo or onChange.
    */
   decorations?: YamlDecoration[]
+  /**
+   * The host's sources of suggestions: a field with `x-suggest: "<source>"`
+   * asks `suggest(source, { path, prefix, document })` as one types, after
+   * the schema's own (`x-suggestions`, else `examples`). Only the last answer
+   * counts; a failure gives none (and goes to onError).
+   */
+  suggest?: YamlSuggestFn
 }
 
 /**

@@ -8,6 +8,7 @@ filters:
     enabled: true   # live since March
     min_stock: 3
     channel: web
+    warehouse: PAR-1
     tags: [summer, outlet]
 
   lyon:
@@ -33,6 +34,8 @@ const schema: JsonSchema = {
           enabled: { type: 'boolean', title: 'Enabled' },
           min_stock: { type: 'integer', title: 'Minimum stock', minimum: 0, maximum: 1000, description: 'Units kept back' },
           channel: { enum: ['web', 'store', 'both'], title: 'Channel' },
+          // Values computed by the app as one types (the suggest prop below)
+          warehouse: { type: 'string', title: 'Warehouse', 'x-suggest': 'warehouses', description: 'Offered by the app, from the channel' },
           tags: { type: 'array', items: { type: 'string', minLength: 2 }, title: 'Tags' },
           skus: { type: 'array', items: { type: 'string', pattern: '^[A-Z][0-9]+$' }, title: 'SKUs' },
           note: { type: 'string', title: 'Note', format: 'textarea' },
@@ -50,6 +53,14 @@ const editor = createYamlEditor({
   props: {
     content,
     schema,
+    // A source of suggestions, as a server would answer it: slow, and depending on another field
+    suggest: async (source, { path, prefix, document }) => {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      if (source !== 'warehouses') return []
+      const store = (document as { filters?: Record<string, { channel?: string }> })?.filters?.[path[1] as string]
+      const all = store?.channel === 'store' ? ['LYS-1', 'LYS-2'] : ['PAR-1', 'PAR-2', { value: 'WEB-EU', label: 'WEB-EU (online)' }]
+      return all.filter((w) => (typeof w === 'string' ? w : w.value).toLowerCase().startsWith(prefix.toLowerCase()))
+    },
     onChange: (text, status) => {
       out.textContent = `${text}\n---\n${JSON.stringify({ syntaxErrors: status.syntaxErrors.length, problems: status.problems }, null, 2)}`
     },

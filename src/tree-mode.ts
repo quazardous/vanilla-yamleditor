@@ -14,6 +14,7 @@
 import { addItem, addKey, commentAt, cssPath, deleteAt, isAliasAt, pathKey, renameKey, setValue, type ParsedYaml, type YamlPath } from './model'
 import { choicesOf, defaultFor, isSecret, schemaAt as schemaAtIn, typesOf, valueType, type JsonSchema, type JsonSchemaType } from './schema'
 import { decorationElement, type YamlDecoration } from './decorations'
+import { mergeSuggestions, schemaSuggestions, suggestSource, SuggestRequest, type SuggestionItem, type YamlSuggestion } from './suggestions'
 
 export interface TreeLabels {
   addItem: string
@@ -69,6 +70,10 @@ export interface TreeContext {
   secretMask: (value: unknown, path: YamlPath) => string | null
   /** Secrets may be revealed in place (canReveal): how to fetch one, and for how long. */
   reveal?: { fetch: (path: YamlPath) => Promise<string>; timeout: number; onReveal?: (path: YamlPath) => void }
+  /** The host's sources (`x-suggest`): ask one for a field; null without the `suggest` prop. */
+  suggest?: (source: string, path: YamlPath, prefix: string) => Promise<YamlSuggestion[]> | YamlSuggestion[]
+  /** A source that failed. */
+  onError?: (error: Error) => void
   /** The host's decorations, by path key: icons after the key. */
   decorations?: Map<string, YamlDecoration[]>
 }
@@ -96,11 +101,6 @@ function fitWidth(input: HTMLInputElement) {
 /** The schema's first example, as an input's placeholder. */
 const example = (schema: JsonSchema | undefined) => (schema?.examples?.length ? String(schema.examples[0]) : undefined)
 
-/** The schema's `x-suggestions`, as text: offered while typing, the input stays free. */
-const suggestionsOf = (schema: JsonSchema | undefined): string[] => {
-  const list = schema?.['x-suggestions']
-  return Array.isArray(list) ? [...new Set(list.filter((v) => v !== null && v !== undefined && typeof v !== 'object').map(String))] : []
-}
 
 let datalistSeq = 0
 
@@ -122,6 +122,8 @@ export class TreeMode {
   private secretReplace = new Map<string, unknown>()
   /** The timers of revealed secrets, cleared on every redraw. */
   private timers = new Set<ReturnType<typeof setTimeout>>()
+  /** The host's suggestions being asked: their answers no longer count after a redraw. */
+  private requests = new Set<SuggestRequest>()
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'vye-tree', { role: 'tree' })
@@ -149,6 +151,8 @@ export class TreeMode {
 
     for (const timer of this.timers) clearTimeout(timer)
     this.timers.clear()
+    for (const request of this.requests) request.cancel()
+    this.requests.clear()
     this.root.replaceChildren()
     // Problems on the document itself
     for (const pb of ctx.problems.get('') ?? []) this.root.appendChild(problemEl(pb, ' vye-problem-root'))
@@ -381,7 +385,7 @@ export class TreeMode {
         placeholder: nullable ? 'null' : example(schema),
         'data-role': 'value',
       })
-      this.suggest(input, schema)
+      this.suggest(input, schema, path)
       input.addEventListener('change', () => {
         if (input.value.trim() === '') return nullable ? set(null) : void (input.value = String(value ?? ''))
         const n = Number(input.value)
@@ -396,7 +400,7 @@ export class TreeMode {
       ? el('textarea', 'vye-input vye-textarea', { rows: Math.min(Math.max(text.split('\n').length, 2), 12), disabled: readOnly, 'data-role': 'value' })
       : el('input', 'vye-input vye-string', { type: 'text', disabled: readOnly, placeholder: value === null ? 'null' : example(schema), 'data-role': 'value' })
     input.value = text
-    if (input instanceof HTMLInputElement) this.suggest(input, schema)
+    if (input instanceof HTMLInputElement) this.suggest(input, schema, path)
     input.addEventListener('change', () => {
       if (input.value === '' && (nullable || (value === null && !types.length))) return set(null)
       set(input.value)
@@ -404,15 +408,36 @@ export class TreeMode {
     return this.typed(input, value === null ? 'null' : 'string')
   }
 
-  /** The schema's `x-suggestions` as a datalist under the input; typing stays free. */
-  private suggest(input: HTMLInputElement, schema: JsonSchema | undefined): void {
-    const values = suggestionsOf(schema)
-    if (!values.length || input.disabled) return
+  /**
+   * The suggestions as a datalist under the input; typing stays free. The
+   * schema's (`x-suggestions`, else `examples`), then the host's for an
+   * `x-suggest` field, asked on focus and as one types.
+   */
+  private suggest(input: HTMLInputElement, schema: JsonSchema | undefined, path: YamlPath): void {
+    if (input.disabled) return
+    const own = schemaSuggestions(schema)
+    const source = suggestSource(schema)
+    const ask = source ? this.ctx.suggest : undefined
+    if (!mergeSuggestions(own).length && !ask) return
     const list = el('datalist', 'vye-suggestions', { id: `vye-suggestions-${++datalistSeq}` })
-    for (const value of values) list.appendChild(el('option', undefined, { value }))
+    const fill = (items: SuggestionItem[]) =>
+      list.replaceChildren(...items.map((item) => el('option', undefined, { value: item.text, label: item.label, title: item.description })))
+    fill(mergeSuggestions(own))
     // In the tree's root: dropped with everything else on the next redraw
     this.root.appendChild(list)
     input.setAttribute('list', list.id)
+    if (!ask || !source) return
+    const request = new SuggestRequest()
+    this.requests.add(request)
+    const question = (now: boolean) =>
+      request.ask(
+        () => ask(source, path, input.value),
+        (answer) => list.isConnected && fill(mergeSuggestions(own, answer)),
+        (error) => (this.ctx.onError ?? console.warn)(error),
+        now,
+      )
+    input.addEventListener('focus', () => question(true))
+    input.addEventListener('input', () => question(false))
   }
 
   /**
@@ -575,6 +600,8 @@ export class TreeMode {
   }
 
   destroy(): void {
+    for (const timer of this.timers) clearTimeout(timer)
+    for (const request of this.requests) request.cancel()
     this.root.remove()
   }
 }

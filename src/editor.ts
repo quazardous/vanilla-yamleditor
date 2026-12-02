@@ -13,6 +13,7 @@ import type { ParsedYaml, YamlPath } from './model'
 import type { JsonSchema, SchemaMessages, YamlProblemInput } from './schema'
 import type { YamlSecretMaskOption } from './secrets'
 import type { YamlDecoration } from './decorations'
+import type { YamlSuggestFn } from './suggestions'
 import { defaultViewLabels, mountTextView, mountTreeView, type YamlViewLabels } from './views'
 
 export type YamlEditorMode = 'text' | 'tree' | 'form'
@@ -84,6 +85,8 @@ export interface YamlEditorProps {
   onError?: (error: Error) => void
   /** Icons on entries, by path, in every view (see YamlDocumentProps.decorations). */
   decorations?: YamlDecoration[]
+  /** The host's sources of suggestions, for `x-suggest` fields (see YamlDocumentProps.suggest). */
+  suggest?: YamlSuggestFn
 }
 
 export interface YamlEditor {
@@ -270,7 +273,7 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
 
 /** The editor's props that belong to its document; `next`: only those given. */
 function documentProps(p: YamlEditorProps, next: Partial<YamlEditorProps> = p) {
-  const keys = ['content', 'schema', 'validator', 'problems', 'lint', 'schemaMessages', 'translate', 'onChange', 'onError', 'canReveal', 'revealSecret', 'revealTimeout', 'onReveal', 'secretMask', 'decorations'] as const
+  const keys = ['content', 'schema', 'validator', 'problems', 'lint', 'schemaMessages', 'translate', 'onChange', 'onError', 'canReveal', 'revealSecret', 'revealTimeout', 'onReveal', 'secretMask', 'decorations', 'suggest'] as const
   const out: Record<string, unknown> = {}
   for (const key of keys) if (key in next) out[key] = p[key]
   if ('labels' in next || next === p) out.labels = { ...defaultLabels, ...p.labels }

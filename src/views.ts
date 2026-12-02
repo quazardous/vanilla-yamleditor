@@ -268,7 +268,7 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       const message = missing.length ? `${pathKey(missing)}: ${problem.message}` : problem.message
       byPath.set(key, [...(byPath.get(key) ?? []), { message, severity: problem.severity ?? 'error' }])
     }
-    const { schema, translate, canReveal, revealSecret, revealTimeout, onReveal, secretMask, decorations } = doc.props()
+    const { schema, translate, canReveal, revealSecret, revealTimeout, onReveal, secretMask, decorations, suggest, onError } = doc.props()
     tree.render({
       variant,
       parsed,
@@ -288,6 +288,8 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       },
       reveal: canReveal && revealSecret ? { fetch: revealSecret, timeout: revealTimeout ?? 30000, onReveal } : undefined,
       decorations: decorationsByPath(parsed, decorations),
+      suggest: suggest ? (source, path, prefix) => suggest(source, { path, prefix, document: doc.parsed().value }) : undefined,
+      onError,
     })
   }
 

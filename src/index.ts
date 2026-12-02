@@ -99,4 +99,5 @@ export {
   type YamlSecretOptions,
 } from './secrets'
 export type { TreeLabels } from './tree-mode'
+export { mergeSuggestions, schemaSuggestions, type YamlSuggestContext, type YamlSuggestFn, type YamlSuggestion } from './suggestions'
 export { decorationElement, type YamlDecoration, type YamlDecorationSeverity } from './decorations'

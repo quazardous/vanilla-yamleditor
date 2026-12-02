@@ -52,6 +52,7 @@ For several views of the same document at once, in elements of your own, see [Ad
 | `onError` | `(error)`: a refused edit, such as renaming a key to one that exists |
 | `secretMask` | what a secret field shows when it holds a value: `'full'` (default, `••••••••`), `'api'` (`foo-••••••••`), `'none'`, a function, or masks by path; see [Schema](schema.md) |
 | `canReveal`, `revealSecret`, `revealTimeout`, `onReveal` | secret fields: may the user see a value in place, how to fetch it, for how long, and a log hook; see [Schema](schema.md) |
+| `suggest` | `(source, { path, prefix, document }) => Promise<values>`: values computed by your app for the `x-suggest` fields; see [Schema](schema.md#suggestions) |
 | `decorations` | `[{ path, icon?, text?, severity?, tooltip?, onClick? }]`: your marks on entries, in every view; see below |
 
 Besides syntax errors, the editor warns (`severity: 'warning'`, in `status().problems`, never blocking) on valid YAML that was hardly meant: `port :: 8080` is the key `port :`, since a `:` only ends a key before a space or the end of the line; a quoted key with spaces around it. The messages are in `labels` (`colonKey`, `spacedKey`).

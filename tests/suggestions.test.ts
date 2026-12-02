@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach } from 'vitest'
-import { createYamlEditor, type JsonSchema, type YamlEditor, type YamlEditorProps } from '../src/index'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { createYamlEditor, mergeSuggestions, schemaSuggestions, type JsonSchema, type YamlEditor, type YamlEditorProps } from '../src/index'
 
 const SCHEMA: JsonSchema = {
   type: 'object',
@@ -35,7 +35,7 @@ const options = (target: HTMLElement, field: HTMLElement) =>
   [...target.querySelectorAll<HTMLOptionElement>(`datalist#${field.getAttribute('list')} option`)].map((o) => o.value)
 
 describe('x-suggestions', () => {
-  it('offers its values in a datalist, once each; examples stays the placeholder', () => {
+  it('offers its values in a datalist, once each; examples, then, only the placeholder', () => {
     const { target } = mount()
     const channel = input(target, 'channel')
     expect(channel.getAttribute('list')).toBeTruthy()
@@ -56,18 +56,117 @@ describe('x-suggestions', () => {
     expect(options(target, input(target, 'port'))).toEqual(['80', '443'])
   })
 
-  it('nothing without x-suggestions: examples alone is only a placeholder', () => {
+  it('without x-suggestions, examples is offered (and stays the placeholder)', () => {
     const { target } = mount()
-    expect(input(target, 'note').hasAttribute('list')).toBe(false)
+    expect(options(target, input(target, 'note'))).toEqual(['a note'])
+    expect(input(target, 'note').placeholder).toBe('a note')
     // Nor on a textarea
     expect(input(target, 'long').hasAttribute('list')).toBe(false)
   })
 
   it('one datalist per field, dropped on redraw', () => {
     const { target, editor } = mount()
-    expect(target.querySelectorAll('datalist')).toHaveLength(2)
+    expect(target.querySelectorAll('datalist')).toHaveLength(3)
     editor.update('channel: x\nport: 1\n')
     expect(target.querySelectorAll('datalist')).toHaveLength(2)
     expect(document.getElementById(input(target, 'channel').getAttribute('list')!)).not.toBeNull()
+  })
+})
+
+describe('x-suggest: sources of the host', () => {
+  const DYN: JsonSchema = {
+    type: 'object',
+    properties: {
+      channel: { type: 'string', 'x-suggest': 'channels', 'x-suggestions': ['market.amazon'] },
+      kind: { type: 'string', 'x-suggest': 'kinds', examples: ['legacy_fusion'] },
+      plain: { type: 'string', 'x-suggest': 'none' },
+    },
+  }
+  const CONTENT = 'channel: market\nkind: k\nplain: p\n'
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  const labels = (target: HTMLElement, field: HTMLElement) =>
+    [...target.querySelectorAll<HTMLOptionElement>(`datalist#${field.getAttribute('list')} option`)].map((o) => o.label)
+
+  it('asks on focus with the path, the prefix and the whole document; merged after the schema list, once each', async () => {
+    const suggest = vi.fn(async (source: string) => (source === 'channels' ? ['market.amazon', { value: 'product.match', label: 'Product match', description: 'from LegacyLog' }, 7] : []))
+    const { target } = mount({ content: CONTENT, schema: DYN, suggest })
+    const channel = input(target, 'channel')
+    channel.dispatchEvent(new Event('focus'))
+    await wait(0)
+    expect(suggest).toHaveBeenCalledWith('channels', { path: ['channel'], prefix: 'market', document: { channel: 'market', kind: 'k', plain: 'p' } })
+    expect(options(target, channel)).toEqual(['market.amazon', 'product.match', '7'])
+    expect(labels(target, channel)[1]).toBe('Product match')
+  })
+
+  it('examples first when x-suggestions is absent; a field with only x-suggest still gets a list', async () => {
+    const suggest = vi.fn(async (source: string) => (source === 'kinds' ? ['view_handler'] : ['x']))
+    const { target } = mount({ content: CONTENT, schema: DYN, suggest })
+    const kind = input(target, 'kind')
+    expect(options(target, kind)).toEqual(['legacy_fusion'])
+    kind.dispatchEvent(new Event('focus'))
+    await wait(0)
+    expect(options(target, kind)).toEqual(['legacy_fusion', 'view_handler'])
+    const plain = input(target, 'plain')
+    expect(plain.getAttribute('list')).toBeTruthy()
+    plain.dispatchEvent(new Event('focus'))
+    await wait(0)
+    expect(options(target, plain)).toEqual(['x'])
+  })
+
+  it('as one types, after a pause; a late answer is dropped, the last one counts', async () => {
+    const answers: Record<string, number> = { a: 80, x: 80 }
+    const suggest = vi.fn(async (_source: string, { prefix }: { prefix: string }) => {
+      await wait(answers[prefix] ?? 0)
+      return [`${prefix}-1`]
+    })
+    const { target } = mount({ content: CONTENT, schema: DYN, suggest })
+    const channel = input(target, 'channel')
+    channel.value = 'a'
+    channel.dispatchEvent(new Event('input'))
+    channel.value = 'ab'
+    channel.dispatchEvent(new Event('input'))
+    await wait(250)
+    // Debounced: one question, the last prefix
+    expect(suggest).toHaveBeenCalledTimes(1)
+    expect(options(target, channel)).toEqual(['market.amazon', 'ab-1'])
+    // A slow answer overtaken by a newer question does not count
+    channel.value = 'x'
+    channel.dispatchEvent(new Event('input'))
+    await wait(220) // asked for 'x' (answers in 80 ms)
+    channel.value = 'y'
+    channel.dispatchEvent(new Event('input'))
+    await wait(100) // 'x' answered meanwhile: dropped
+    expect(options(target, channel)).toEqual(['market.amazon', 'ab-1'])
+    await wait(200)
+    expect(options(target, channel)).toEqual(['market.amazon', 'y-1'])
+  })
+
+  it('a failing source: no host suggestions, onError, typing goes on', async () => {
+    const onError = vi.fn()
+    const { target, editor } = mount({ content: CONTENT, schema: DYN, onError, suggest: async () => { throw new Error('down') } })
+    const channel = input(target, 'channel')
+    channel.dispatchEvent(new Event('focus'))
+    await wait(0)
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'down' }))
+    expect(options(target, channel)).toEqual(['market.amazon'])
+    channel.value = 'free'
+    channel.dispatchEvent(new Event('change'))
+    expect(editor.get()).toContain('channel: free')
+  })
+
+  it('without the suggest prop, x-suggest alone offers nothing', () => {
+    const { target } = mount({ content: CONTENT, schema: DYN })
+    expect(input(target, 'plain').hasAttribute('list')).toBe(false)
+  })
+})
+
+describe('mergeSuggestions', () => {
+  it('x-suggestions else examples, then the host; once each as text, the first kept; no objects', () => {
+    expect(schemaSuggestions({ 'x-suggestions': ['a'], examples: ['b'] })).toEqual(['a'])
+    expect(schemaSuggestions({ examples: ['b'] })).toEqual(['b'])
+    expect(schemaSuggestions({ 'x-suggestions': [], examples: ['b'] })).toEqual([])
+    const merged = mergeSuggestions(['a', 1, null, { x: 1 }], [{ value: 'a', label: 'A' }, { value: '1' }, true, { value: { o: 1 } }])
+    expect(merged.map((i) => i.text)).toEqual(['a', '1', 'true'])
+    expect(merged[0].label).toBeUndefined()
   })
 })

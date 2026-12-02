@@ -10,9 +10,10 @@ A subset of JSON Schema, enough for configuration files:
 - `minLength`, `maxLength`, `pattern`, and `format: 'textarea'`;
 - `properties`, `required` and `additionalProperties`. With a schema as `additionalProperties`, the map takes any key, each value shaped by that schema (stores by name, for instance);
 - `items`, `minItems`, `maxItems`;
-- `readOnly` (the value is shown, not editable, and the entry cannot be removed or renamed; it applies below it too), `deprecated` (struck through, and a warning while the entry is there), `examples` (the first one as the input's placeholder);
+- `readOnly` (the value is shown, not editable, and the entry cannot be removed or renamed; it applies below it too), `deprecated` (struck through, and a warning while the entry is there), `examples` (the first one as the input's placeholder, and the values offered when there is no `x-suggestions`, see below);
 - local `$ref` (`#/$defs/…`, `#/definitions/…`);
 - `x-suggestions`: values offered while typing in a text or number field (a native datalist); the input stays free, unlike `enum`;
+- `x-suggest: "<source>"`: values computed by your app while typing, asked from the `suggest` prop (see *Suggestions* below);
 - secrets: `format: 'password'` or `writeOnly: true`, see below.
 
 **Secrets.** A string marked `format: 'password'` or `writeOnly: true` (a password, an API token). The value in place, or a marker your server puts there (`«secret»`), is never put in the page.
@@ -74,3 +75,17 @@ The discriminator becomes a select of the branches (by title); choosing another 
 In the tree and the form, a declared property that is missing shows as an "add" button. A required property cannot be removed. A new entry starts from its `default`, or from an empty value of its type that includes its required keys. To get a full validator (Ajv…), pass it as `validator`.
 
 Comments written in the file show as help: under their field in the form, next to the schema's `description`; on their line, as `# …`, in the tree.
+
+## Suggestions
+
+A text or number field offers values while typing (a native datalist); the input stays free, unlike `enum`. They come from:
+
+1. the schema: `x-suggestions` when present, **else** `examples`;
+2. then your app, for a field with `x-suggest: "<source>"`: the `suggest` prop is asked `suggest(source, { path, prefix, document })` when the field gets the focus and after a pause in the typing (200 ms). `path` is the field's path in segments, `prefix` what is typed so far, `document` the **whole** document's value, so a source can depend on another field.
+
+The merge: the schema's list first, then the app's answer, each value once (compared as text), the first one kept. An answer is a list of values or of `{ value, label?, description? }` (the label is what the list shows; the value is what goes in the field). Only the answer to the last question counts: a late one is dropped. A source that fails offers only the schema's list and goes to `onError`; typing is never held up. Without the `suggest` prop, `x-suggest` alone offers nothing.
+
+```js
+const schema = { type: 'object', properties: { channel: { type: 'string', 'x-suggest': 'channels', 'x-suggestions': ['product.match'] } } }
+createYamlEditor({ target, props: { schema, suggest: async (source, { prefix }) => (await fetch(`/api/${source}?q=${encodeURIComponent(prefix)}`)).json() } })
+```
