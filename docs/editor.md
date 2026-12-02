@@ -53,9 +53,18 @@ For several views of the same document at once, in elements of your own, see [Ad
 | `secretMask` | what a secret field shows when it holds a value: `'full'` (default, `••••••••`), `'api'` (`foo-••••••••`), `'none'`, a function, or masks by path; see [Schema](schema.md) |
 | `canReveal`, `revealSecret`, `revealTimeout`, `onReveal` | secret fields: may the user see a value in place, how to fetch it, for how long, and a log hook; see [Schema](schema.md) |
 | `suggest` | `(source, { path, prefix, document }) => Promise<values>`: values computed by your app for the `x-suggest` fields; see [Schema](schema.md#suggestions) |
+| `completion` | the text view completes keys and values from the schema (default `true` with a schema); see below |
 | `decorations` | `[{ path, icon?, text?, severity?, tooltip?, onClick? }]`: your marks on entries, in every view; see below |
 
 Besides syntax errors, the editor warns (`severity: 'warning'`, in `status().problems`, never blocking) on valid YAML that was hardly meant: `port :: 8080` is the key `port :`, since a `:` only ends a key before a space or the end of the line; a quoted key with spaces around it. The messages are in `labels` (`colonKey`, `spacedKey`).
+
+**Completion in the text view.** With a schema, the text view offers at the cursor what the schema allows. **Ctrl+Space** opens the list anywhere; it also opens by itself while typing a key, and after `key: `. **Enter** or **Tab** inserts the selected option, **Escape** closes the list.
+
+- At a key's place: the properties the object does not have yet (above and below the cursor), the `required` ones first, with their `title` and `description`. A key whose value is an object opens an indented line; a list, an indented `- `; a scalar, `key: ` and its values right away.
+- At a value's place (after `key: `, or a `- ` item of scalars): the `enum` (with its `x-enumLabels`), the `const` of a `oneOf`, `true` / `false` for a boolean, then the suggestions (`x-suggestions`, else `examples`, then your `suggest` source for an `x-suggest` field, asked again as one types). Values are written as YAML (quoted when needed).
+- In a list item with a discriminator (`type: legacy_fusion`), the keys of the variant it names; `$ref`, `allOf`, `if` / `then` are followed as in the form.
+- The path at the cursor is read from the text itself (indentation, `- ` items), so it works while the text does not parse; the variants are picked from the text without the line being typed, else from the last valid text.
+- Nothing is offered without a schema, where the schema says nothing (free keys), in a comment, in a block scalar (`|`, `>`) or a flow collection (`[…]`, `{…}`). `completion: false` turns it off.
 
 **Decorations.** Mark entries with your own icons, such as a change waiting for review: after the key in the tree and the form, in the gutter on the key's line in the text view (where it follows the key as the text changes: its line comes from the path).
 

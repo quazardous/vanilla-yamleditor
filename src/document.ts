@@ -88,6 +88,8 @@ export interface YamlDocumentProps {
    * counts; a failure gives none (and goes to onError).
    */
   suggest?: YamlSuggestFn
+  /** The text view: complete keys and values from the schema (Ctrl+Space, and while typing). Default true (with a schema). */
+  completion?: boolean
 }
 
 /**

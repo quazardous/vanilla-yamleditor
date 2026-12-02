@@ -19,6 +19,13 @@ filters:
     - A1
     - "B2"
     note: 'it''s fine'
+
+# Alerts: each kind has its own keys (in the text, Ctrl+Space offers them)
+alerts:
+  - type: email
+    to: ops@example.test
+  - type: webhook
+    url: https://hooks.example.test/stock
 `
 
 const schema: JsonSchema = {
@@ -41,6 +48,22 @@ const schema: JsonSchema = {
           note: { type: 'string', title: 'Note', format: 'textarea' },
         },
         additionalProperties: false,
+      },
+    },
+    alerts: {
+      title: 'Alerts',
+      type: 'array',
+      items: {
+        oneOf: [
+          { title: 'Email', type: 'object', required: ['type', 'to'], properties: { type: { const: 'email' }, to: { type: 'string', title: 'To' }, subject: { type: 'string', title: 'Subject' } } },
+          {
+            title: 'Webhook',
+            type: 'object',
+            required: ['type', 'url'],
+            properties: { type: { const: 'webhook' }, url: { type: 'string', title: 'URL' }, method: { enum: ['POST', 'PUT'], title: 'Method' }, retries: { type: 'integer', title: 'Retries' } },
+          },
+        ],
+        discriminator: { propertyName: 'type' },
       },
     },
   },

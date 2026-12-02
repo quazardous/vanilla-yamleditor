@@ -8,6 +8,7 @@ import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syn
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint'
 import { yaml } from '@codemirror/lang-yaml'
 import { classHighlighter } from '@lezer/highlight'
+import { acceptCompletion, autocompletion, type CompletionSource } from '@codemirror/autocomplete'
 import { decorationElement, type YamlDecoration } from './decorations'
 
 export interface TextMarker {
@@ -208,6 +209,8 @@ export function minimalChange(a: string, b: string): { from: number; to: number;
 export class TextMode {
   readonly view: EditorView
   private readonly readOnly = new Compartment()
+  private readonly completion = new Compartment()
+  private completionSource: CompletionSource | null = null
   private silent = false
   private secrets: TextSecret[] = []
   private revealOption: TextReveal | null = null
@@ -238,6 +241,7 @@ export class TextMode {
       keymap.of([...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
       EditorView.lineWrapping,
       this.readOnly.of(readOnlyExtension(readOnly)),
+      this.completion.of(completionExtension(this.completionSource)),
       secretField,
       secretClick,
       markerField,
@@ -421,6 +425,13 @@ export class TextMode {
     this.view.dispatch({ effects: setDecorationMarkers.of(next) })
   }
 
+  /** Completion at the cursor (Ctrl+Space, and while typing); null: none. */
+  setCompletion(source: CompletionSource | null): void {
+    if (source === this.completionSource) return
+    this.completionSource = source
+    this.view.dispatch({ effects: this.completion.reconfigure(completionExtension(source)) })
+  }
+
   setReadOnly(readOnly: boolean): void {
     this.view.dispatch({ effects: this.readOnly.reconfigure(readOnlyExtension(readOnly)) })
   }
@@ -440,6 +451,12 @@ export class TextMode {
     if (this.revealTimer) clearTimeout(this.revealTimer)
     this.view.destroy()
   }
+}
+
+function completionExtension(source: CompletionSource | null): Extension {
+  if (!source) return []
+  // Tab takes the selected option too (Enter does already); without a list open it indents as before
+  return [autocompletion({ override: [source], icons: false }), Prec.highest(keymap.of([{ key: 'Tab', run: acceptCompletion }]))]
 }
 
 function readOnlyExtension(readOnly: boolean): Extension {

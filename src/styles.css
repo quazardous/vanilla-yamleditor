@@ -958,3 +958,49 @@
 .vye .vye-deco-gutter .vye-decos {
   margin: 0;
 }
+
+/* Completion in the text view */
+.vye .cm-tooltip-autocomplete {
+  border-radius: var(--vye-radius);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+
+.vye .cm-tooltip-autocomplete > ul {
+  font-family: var(--vye-mono);
+  font-size: var(--vye-font-size);
+}
+
+.vye .cm-tooltip-autocomplete > ul > li {
+  padding: 0.15rem 0.6rem;
+}
+
+.vye .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--vye-accent);
+  color: var(--vye-accent-fg);
+}
+
+.vye .cm-completionDetail {
+  margin-left: 0.75rem;
+  font-style: normal;
+  color: var(--vye-muted);
+}
+
+.vye .cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.vye .cm-completionSection {
+  padding: 0.1rem 0.6rem;
+  font-family: var(--vye-font);
+  font-size: 0.75em;
+  text-transform: uppercase;
+  color: var(--vye-muted);
+  border-bottom: 1px solid var(--vye-border);
+}
+
+.vye .cm-completionInfo {
+  padding: 0.35rem 0.6rem;
+  max-width: 22rem;
+}

@@ -10,6 +10,7 @@ import { TextMode, type TextDecoration, type TextMarker, type TextReveal, type T
 import { TreeMode, type TreeLabels, type TreeProblem, type TreeVariant } from './tree-mode'
 import { resolveSecretMask, secretMasks } from './secrets'
 import type { YamlDecoration } from './decorations'
+import { yamlCompletion } from './completion'
 
 /** The host's decorations on entries that exist, by path key (the root is no entry). */
 function decorationsByPath(parsed: ParsedYaml, decorations: YamlDecoration[] | undefined): Map<string, YamlDecoration[]> {
@@ -190,6 +191,21 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
   }
 
   /** The host's decorations, on their key's line; while the text does not parse, the last ones stay (they follow the text). */
+  // Completion from the schema (on by default with a schema; the completion prop turns it off)
+  let lastValue: unknown = doc.parsed().errors.length ? undefined : doc.parsed().value
+  const completer = yamlCompletion({
+    schema: () => doc.props().schema,
+    value: () => lastValue,
+    suggest: () => doc.props().suggest,
+    onError: (error) => (doc.props().onError ?? console.warn)(error),
+  })
+  function completion() {
+    const parsed = doc.parsed()
+    if (!parsed.errors.length) lastValue = parsed.value
+    const { schema, completion: on } = doc.props()
+    text.setCompletion(schema && on !== false ? completer : null)
+  }
+
   function decorations() {
     const parsed = doc.parsed()
     if (parsed.errors.length) return
@@ -208,10 +224,12 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
     markers()
     secrets()
     decorations()
+    completion()
   })
   markers()
   secrets()
   decorations()
+  completion()
 
   view = {
     element,
