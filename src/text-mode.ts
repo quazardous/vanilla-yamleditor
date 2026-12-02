@@ -8,6 +8,7 @@ import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syn
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint'
 import { yaml } from '@codemirror/lang-yaml'
 import { classHighlighter } from '@lezer/highlight'
+import { decorationElement, type YamlDecoration } from './decorations'
 
 export interface TextMarker {
   from: number
@@ -77,6 +78,39 @@ const markerField = StateField.define<RangeSet<GutterMarker>>({
   update(value, tr) {
     let next = tr.docChanged ? value.map(tr.changes) : value
     for (const effect of tr.effects) if (effect.is(setMarkers)) next = effect.value
+    return next
+  },
+})
+
+/** The host's decorations on a line: from, the key's start. */
+export interface TextDecoration {
+  from: number
+  decorations: YamlDecoration[]
+}
+
+class DecorationMarker extends GutterMarker {
+  constructor(readonly decorations: YamlDecoration[]) {
+    super()
+  }
+
+  eq(other: DecorationMarker): boolean {
+    return other.decorations.length === this.decorations.length && other.decorations.every((d, i) => d === this.decorations[i])
+  }
+
+  toDOM(): Node {
+    const box = document.createElement('span')
+    box.className = 'vye-decos'
+    for (const decoration of this.decorations) box.appendChild(decorationElement(decoration))
+    return box
+  }
+}
+
+const setDecorationMarkers = StateEffect.define<RangeSet<GutterMarker>>()
+export const decorationField = StateField.define<RangeSet<GutterMarker>>({
+  create: () => RangeSet.empty,
+  update(value, tr) {
+    let next = tr.docChanged ? value.map(tr.changes) : value
+    for (const effect of tr.effects) if (effect.is(setDecorationMarkers)) next = effect.value
     return next
   },
 })
@@ -220,6 +254,8 @@ export class TextMode {
           },
         },
       }),
+      decorationField,
+      gutter({ class: 'vye-deco-gutter', markers: (view) => view.state.field(decorationField) }),
       Prec.high(keymap.of([{ key: 'Escape', run: () => this.hideRevealed() }])),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !this.silent) this.options.onChange(update.state.doc.toString())
@@ -366,6 +402,23 @@ export class TextMode {
     }
     this.view.dispatch({ effects: setSecrets.of({ hidden: hidden.finish(), typed: typed.finish() }) })
     this.drawMarkers()
+  }
+
+  /** The host's decorations, in the gutter of their line; several on a line side by side. */
+  setDecorations(decorations: TextDecoration[]): void {
+    const doc = this.view.state.doc
+    const byLine = new Map<number, YamlDecoration[]>()
+    for (const d of decorations) {
+      if (d.from < 0 || d.from > doc.length) continue
+      const line = doc.lineAt(d.from).from
+      byLine.set(line, [...(byLine.get(line) ?? []), ...d.decorations])
+    }
+    const builder = new RangeSetBuilder<GutterMarker>()
+    for (const line of [...byLine.keys()].sort((a, b) => a - b)) builder.add(line, line, new DecorationMarker(byLine.get(line)!))
+    const next = builder.finish()
+    // Unchanged (an edit elsewhere): no dispatch
+    if (RangeSet.eq([this.view.state.field(decorationField)], [next])) return
+    this.view.dispatch({ effects: setDecorationMarkers.of(next) })
   }
 
   setReadOnly(readOnly: boolean): void {

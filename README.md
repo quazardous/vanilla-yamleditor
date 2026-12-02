@@ -29,7 +29,7 @@ const editor = createYamlEditor({
 
 ## Docs
 
-- [The editor](docs/editor.md): props, API, views, warnings, your own buttons
+- [The editor](docs/editor.md): props, API, views, warnings, decorations, your own buttons
 - [Schema](docs/schema.md): the JSON Schema subset, labelled choices, variants
 - [Diff](docs/diff.md): compare two YAML texts, the keys that changed
 - [Scripting](docs/scripting.md): edit a YAML file from code, comments kept

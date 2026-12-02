@@ -13,6 +13,7 @@
  */
 import { addItem, addKey, commentAt, cssPath, deleteAt, isAliasAt, pathKey, renameKey, setValue, type ParsedYaml, type YamlPath } from './model'
 import { choicesOf, defaultFor, isSecret, schemaAt as schemaAtIn, typesOf, valueType, type JsonSchema, type JsonSchemaType } from './schema'
+import { decorationElement, type YamlDecoration } from './decorations'
 
 export interface TreeLabels {
   addItem: string
@@ -68,6 +69,8 @@ export interface TreeContext {
   secretMask: (value: unknown, path: YamlPath) => string | null
   /** Secrets may be revealed in place (canReveal): how to fetch one, and for how long. */
   reveal?: { fetch: (path: YamlPath) => Promise<string>; timeout: number; onReveal?: (path: YamlPath) => void }
+  /** The host's decorations, by path key: icons after the key. */
+  decorations?: Map<string, YamlDecoration[]>
 }
 
 type Attrs = Record<string, string | boolean | number | undefined>
@@ -281,6 +284,11 @@ export class TreeMode {
         head.appendChild(el('span', `vye-key${typeof key === 'number' ? ' vye-index' : ''}${schema?.deprecated ? ' vye-deprecated' : ''}`, { title: typeof key === 'string' ? key : undefined }, text))
       }
       if (technical) head.appendChild(el('span', 'vye-colon', {}, ':'))
+    }
+    const decorations = this.ctx.decorations?.get(id)
+    if (decorations?.length) {
+      const box = head.appendChild(el('span', 'vye-decos'))
+      for (const decoration of decorations) box.appendChild(decorationElement(decoration))
     }
 
     if (isAliasAt(parsed.doc, path)) {

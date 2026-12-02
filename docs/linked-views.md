@@ -24,7 +24,7 @@ An edit in the form shows in the text at once (as an edit: undo in the text take
 
 ## The document
 
-`createYamlDocument(props)` takes the editor's document props: `content`, `schema`, `validator`, `problems`, `lint`, `labels` (the warning messages), `schemaMessages`, `translate`, `onChange`, `onError`.
+`createYamlDocument(props)` takes the editor's document props: `content`, `schema`, `validator`, `problems`, `lint`, `labels` (the warning messages), `schemaMessages`, `translate`, `onChange`, `onError`, the secret props, `decorations`.
 
 | Method | |
 |---|---|

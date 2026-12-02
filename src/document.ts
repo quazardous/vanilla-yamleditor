@@ -10,6 +10,7 @@
 import { YamlEditError, lintYaml, parseYaml, toPath, type ParsedYaml, type YamlLint, type YamlPath, type YamlSyntaxError } from './model'
 import { defaultSchemaMessages, validate, type JsonSchema, type SchemaMessages, type YamlProblem, type YamlProblemInput } from './schema'
 import type { YamlSecretMaskOption } from './secrets'
+import type { YamlDecoration } from './decorations'
 
 export interface YamlStatus {
   /** The plain value; undefined while there are syntax errors. */
@@ -73,6 +74,12 @@ export interface YamlDocumentProps {
   onReveal?: (path: YamlPath) => void
   /** A refused edit (e.g. renaming to an existing key). Default: console.warn. */
   onError?: (error: Error) => void
+  /**
+   * The host's marks on entries, by path: an icon (tooltip, click) after the
+   * key in the tree and the form, in the gutter on the key's line in the text.
+   * A new list replaces the last; they never touch the text, the undo or onChange.
+   */
+  decorations?: YamlDecoration[]
 }
 
 /**

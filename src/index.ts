@@ -99,3 +99,4 @@ export {
   type YamlSecretOptions,
 } from './secrets'
 export type { TreeLabels } from './tree-mode'
+export { decorationElement, type YamlDecoration, type YamlDecorationSeverity } from './decorations'

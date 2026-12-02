@@ -890,3 +890,71 @@
 .vye .vye-secret-marker-failed {
   text-decoration: line-through;
 }
+
+/* Decorations by path: the host's icons, after the key (tree, form) or in the text's gutter */
+.vye {
+  --vye-deco-info: #3b82f6;
+  --vye-deco-warn: #d97706;
+  --vye-deco-danger: #dc2626;
+  --vye-deco-success: #16a34a;
+  --vye-deco-secondary: #6b7280;
+}
+
+.vye .vye-decos {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin: 0 0.25rem;
+  flex: none;
+}
+
+.vye .vye-deco {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.85em;
+  line-height: 1;
+  color: var(--vye-deco-info);
+}
+
+.vye button.vye-deco {
+  cursor: pointer;
+}
+
+.vye button.vye-deco:hover {
+  filter: brightness(1.2);
+}
+
+.vye button.vye-deco:focus-visible {
+  outline: 2px solid var(--vye-accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.vye .vye-deco-warn {
+  color: var(--vye-deco-warn);
+}
+
+.vye .vye-deco-danger {
+  color: var(--vye-deco-danger);
+}
+
+.vye .vye-deco-success {
+  color: var(--vye-deco-success);
+}
+
+.vye .vye-deco-secondary {
+  color: var(--vye-deco-secondary);
+}
+
+.vye .vye-deco-gutter .cm-gutterElement {
+  padding: 0 0.15rem;
+}
+
+.vye .vye-deco-gutter .vye-decos {
+  margin: 0;
+}

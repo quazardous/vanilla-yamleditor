@@ -52,8 +52,24 @@ For several views of the same document at once, in elements of your own, see [Ad
 | `onError` | `(error)`: a refused edit, such as renaming a key to one that exists |
 | `secretMask` | what a secret field shows when it holds a value: `'full'` (default, `••••••••`), `'api'` (`foo-••••••••`), `'none'`, a function, or masks by path; see [Schema](schema.md) |
 | `canReveal`, `revealSecret`, `revealTimeout`, `onReveal` | secret fields: may the user see a value in place, how to fetch it, for how long, and a log hook; see [Schema](schema.md) |
+| `decorations` | `[{ path, icon?, text?, severity?, tooltip?, onClick? }]`: your marks on entries, in every view; see below |
 
 Besides syntax errors, the editor warns (`severity: 'warning'`, in `status().problems`, never blocking) on valid YAML that was hardly meant: `port :: 8080` is the key `port :`, since a `:` only ends a key before a space or the end of the line; a quoted key with spaces around it. The messages are in `labels` (`colonKey`, `spacedKey`).
+
+**Decorations.** Mark entries with your own icons, such as a change waiting for review: after the key in the tree and the form, in the gutter on the key's line in the text view (where it follows the key as the text changes: its line comes from the path).
+
+```js
+editor.updateProps({
+  decorations: [
+    { path: ['api', 'password'], icon: 'pi pi-github', severity: 'info', tooltip: 'PR open (1)', onClick: (path) => openPr(path) },
+  ],
+})
+```
+
+- `icon`: a CSS class (an icon font, such as PrimeIcons), or `(decoration) => HTMLElement`; without one, `text` (default `●`).
+- `severity`: `'info'` (default), `'warn'`, `'danger'`, `'success'`, `'secondary'`: the class `vye-deco-<severity>`, coloured by `--vye-deco-<severity>`.
+- `tooltip`: its `title`. `onClick(path)`: makes it a button; the click goes no further (no folding, no cursor move).
+- A new list replaces the last. They never touch the text, the undo history or `onChange`. A path that is not in the document is skipped; a sequence index is a number (`['list', 1]`); the root (`[]`) is not an entry. While the text does not parse, the text view keeps the last ones.
 
 Switching to the tree or form mode is refused while the text has syntax errors: the editor stays on the text and shows them. A text that stops parsing (an `update()` from the host, say) shows as text, even when `modes` does not offer it, since that is the only way to fix it; once it parses, the editor goes back to an offered view.
 

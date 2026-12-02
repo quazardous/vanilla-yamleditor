@@ -6,9 +6,21 @@
 import type { YamlDocument } from './document'
 import { cssPath, locate, pathKey, rangeAt, scalarText, valueAt, type ParsedYaml, type YamlPath } from './model'
 import { secretPaths } from './schema'
-import { TextMode, type TextMarker, type TextReveal, type TextSecret } from './text-mode'
+import { TextMode, type TextDecoration, type TextMarker, type TextReveal, type TextSecret } from './text-mode'
 import { TreeMode, type TreeLabels, type TreeProblem, type TreeVariant } from './tree-mode'
 import { resolveSecretMask, secretMasks } from './secrets'
+import type { YamlDecoration } from './decorations'
+
+/** The host's decorations on entries that exist, by path key (the root is no entry). */
+function decorationsByPath(parsed: ParsedYaml, decorations: YamlDecoration[] | undefined): Map<string, YamlDecoration[]> {
+  const out = new Map<string, YamlDecoration[]>()
+  for (const decoration of decorations ?? []) {
+    if (!decoration?.path?.length || !locate(parsed.doc, decoration.path)) continue
+    const key = pathKey(decoration.path)
+    out.set(key, [...(out.get(key) ?? []), decoration])
+  }
+  return out
+}
 
 export interface YamlViewLabels extends TreeLabels {
   /** The tree and the form, while the text does not parse. */
@@ -177,15 +189,29 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
     text.setSecrets(out)
   }
 
+  /** The host's decorations, on their key's line; while the text does not parse, the last ones stay (they follow the text). */
+  function decorations() {
+    const parsed = doc.parsed()
+    if (parsed.errors.length) return
+    const out: TextDecoration[] = []
+    for (const [, list] of decorationsByPath(parsed, doc.props().decorations)) {
+      const range = rangeAt(parsed.doc, list[0].path)
+      if (range) out.push({ from: range.from, decorations: list })
+    }
+    text.setDecorations(out)
+  }
+
   const unsubscribe = doc.subscribe((change) => {
     if (change.kind === 'set' || change.kind === 'update' || change.kind === 'props') takeGiven(change.kind)
     last = doc.parsed()
     if (change.source !== view) text.setText(doc.get(), change.kind === 'set')
     markers()
     secrets()
+    decorations()
   })
   markers()
   secrets()
+  decorations()
 
   view = {
     element,
@@ -242,7 +268,7 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       const message = missing.length ? `${pathKey(missing)}: ${problem.message}` : problem.message
       byPath.set(key, [...(byPath.get(key) ?? []), { message, severity: problem.severity ?? 'error' }])
     }
-    const { schema, translate, canReveal, revealSecret, revealTimeout, onReveal, secretMask } = doc.props()
+    const { schema, translate, canReveal, revealSecret, revealTimeout, onReveal, secretMask, decorations } = doc.props()
     tree.render({
       variant,
       parsed,
@@ -261,6 +287,7 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
         }
       },
       reveal: canReveal && revealSecret ? { fetch: revealSecret, timeout: revealTimeout ?? 30000, onReveal } : undefined,
+      decorations: decorationsByPath(parsed, decorations),
     })
   }
 
