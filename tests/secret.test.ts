@@ -391,7 +391,9 @@ describe('the text view gutter', () => {
     expect(target.querySelector('[data-role="secret-revealed"]')).toBeNull()
   })
 
-  it('with canReveal, 👁 shows the value under its line, read only, outside the text, for a while', async () => {
+  const lines = (target: HTMLElement) => [...target.querySelectorAll('.vye-text .cm-line')].map((l) => l.textContent).join('\n')
+
+  it('with canReveal, 👁 writes the value in the text, editable; hidden again unchanged, the text before comes back', async () => {
     const revealSecret = vi.fn(async () => 'the-real-value')
     const onReveal = vi.fn()
     const onChange = vi.fn()
@@ -404,19 +406,30 @@ describe('the text view gutter', () => {
     await flush()
     expect(revealSecret).toHaveBeenCalledWith(['api', 'token'])
     expect(onReveal).toHaveBeenCalledWith(['api', 'token'])
-    const bubble = target.querySelector<HTMLElement>('[data-role="secret-revealed"]')!
-    expect(bubble.textContent).toBe('the-real-value')
-    // A block between the lines, in the content (it pushes the next lines down), not a tooltip over them
-    expect(bubble.closest('.cm-tooltip')).toBeNull()
-    expect(bubble.parentElement!.classList.contains('cm-content')).toBe(true)
-    expect(bubble.previousElementSibling!.textContent).toContain('token:')
-    expect([...target.querySelectorAll('.vye-text .cm-line')].map((l) => l.textContent).join('\n')).not.toContain('the-real-value')
-    expect(editor.get()).toBe(CONTENT)
-    expect(onChange).not.toHaveBeenCalled()
+    // In the text, as text: it enters the document
+    expect(editor.get()).toContain('  token: the-real-value   # set by the server\n')
+    expect(lines(target)).toContain('token: the-real-value')
+    expect(onChange).toHaveBeenCalledTimes(1)
     expect(markers(target)[0].dataset.state).toBe('revealed')
+    // The timeout: unchanged, the text before comes back
     await new Promise((resolve) => setTimeout(resolve, 80))
-    expect(target.querySelector('[data-role="secret-revealed"]')).toBeNull()
+    expect(editor.get()).toBe(CONTENT)
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(lines(target)).not.toContain('the-real-value')
     expect(markers(target)[0].dataset.state).toBe('revealable')
+  })
+
+  it('a revealed value edited stays: a new value', async () => {
+    const { target, editor } = mount({ mode: 'text', canReveal: true, revealSecret: async () => 'abc', revealTimeout: 50 })
+    editor.setMode('text')
+    press(markers(target)[0])
+    await flush()
+    // Typed into the revealed value
+    const at = editor.get().indexOf('abc')
+    const cm = (await import('@codemirror/view')).EditorView.findFromDOM(target.querySelector('.vye-text .cm-editor') as HTMLElement)!
+    cm.dispatch({ changes: { from: at + 3, insert: 'd' } })
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(editor.get()).toContain('token: abcd')
   })
 
   it('a second click hides it; a refused reveal shows nothing and says so', async () => {
@@ -430,16 +443,45 @@ describe('the text view gutter', () => {
     editor.setMode('text')
     press(markers(target)[0])
     await flush()
-    expect(target.querySelector('[data-role="secret-revealed"]')).not.toBeNull()
+    expect(editor.get()).toContain('token: v ')
     press(markers(target)[0])
     await flush()
-    expect(target.querySelector('[data-role="secret-revealed"]')).toBeNull()
+    expect(editor.get()).toBe(CONTENT)
     refuse = true
     onReveal.mockClear()
     press(markers(target)[1])
     await flush()
-    expect(target.querySelector('[data-role="secret-revealed"]')).toBeNull()
+    expect(editor.get()).toBe(CONTENT)
     expect(onReveal).not.toHaveBeenCalled()
     expect(markers(target)[1].dataset.state).toBe('failed')
+  })
+})
+
+describe('the text view and the host', () => {
+  const cmOf = async (target: HTMLElement) => (await import('@codemirror/view')).EditorView.findFromDOM(target.querySelector('.vye-text .cm-editor') as HTMLElement)!
+
+  it('the host echoing the typed text (reformatted) does not make it the given value', async () => {
+    const { target, editor } = mount({ mode: 'text' })
+    editor.setMode('text')
+    const cm = await cmOf(target)
+    const from = editor.get().indexOf('s3cr3t-old')
+    cm.dispatch({ changes: { from, to: from + 's3cr3t-old'.length, insert: 'typed' } })
+    // The host gives back the same values, written another way (its own serializer)
+    editor.updateProps({ content: editor.get().replace('url: https://example.test', 'url: "https://example.test"') })
+    expect(target.querySelector('.vye-text .vye-secret-value')?.textContent).toBe('typed')
+    // Undo: the value the host gave comes back, hidden again, and the host hears it
+    const { undo } = await import('@codemirror/commands')
+    undo(cm)
+    expect(editor.get()).toContain('client_secret: s3cr3t-old')
+    expect(target.querySelector('.vye-text .vye-secret-value')).toBeNull()
+    expect(target.querySelectorAll('.vye-text [data-role="secret-mask"]')).toHaveLength(2)
+  })
+
+  it('a value the host changes (a save) becomes the given one', () => {
+    const { target, editor } = mount({ mode: 'text' })
+    editor.setMode('text')
+    editor.updateProps({ content: CONTENT.replace('s3cr3t-old', '«secret»') })
+    expect(target.querySelector('.vye-text .vye-secret-value')).toBeNull()
+    expect(target.querySelectorAll('.vye-text [data-role="secret-mask"]')).toHaveLength(2)
   })
 })

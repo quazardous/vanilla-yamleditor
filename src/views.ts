@@ -4,7 +4,7 @@
  * of the same document stays in step (see docs/linked-views.md).
  */
 import type { YamlDocument } from './document'
-import { cssPath, locate, pathKey, rangeAt, valueAt, type ParsedYaml, type YamlPath } from './model'
+import { cssPath, locate, pathKey, rangeAt, scalarText, valueAt, type ParsedYaml, type YamlPath } from './model'
 import { secretPaths } from './schema'
 import { TextMode, type TextMarker, type TextReveal, type TextSecret } from './text-mode'
 import { TreeMode, type TreeLabels, type TreeProblem, type TreeVariant } from './tree-mode'
@@ -111,9 +111,26 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
   }
 
   let labels: YamlViewLabels = { ...defaultViewLabels, ...options.labels }
-  // The text the host gave: a secret whose value is still that one is hidden,
-  // a value typed since is shown (the user just typed it), marked
-  let given: ParsedYaml = doc.parsed()
+  // The value the host gave for each secret, by path: a secret that still holds it is hidden,
+  // a value typed since is shown (the user just typed it), marked. Compared by value, so the
+  // host's echo of what was typed (a new text, same values) neither replaces it nor unmasks it.
+  const given = new Map<string, string>()
+  let last: ParsedYaml = doc.parsed()
+  const json = (v: unknown) => JSON.stringify(v ?? null)
+  /** Record what the host gives: a new document (set) replaces all; an update only the values it changed. */
+  function takeGiven(kind: 'set' | 'update' | 'props') {
+    const parsed = doc.parsed()
+    const { schema } = doc.props()
+    if (kind === 'set') given.clear()
+    if (!schema || parsed.errors.length) return
+    for (const path of secretPaths(schema, parsed.value)) {
+      const key = pathKey(path)
+      const now = json(valueAt(parsed.value, path))
+      // props: a schema that came later; what is there now is the host's
+      if (!given.has(key) || (kind === 'update' && (last.errors.length || json(valueAt(last.value, path)) !== now))) given.set(key, now)
+    }
+  }
+  takeGiven('set')
   const source = (parsed: ParsedYaml, path: YamlPath): { from: number; to: number; text: string } | null => {
     const range = locate(parsed.doc, path)?.node?.range
     if (!range) return null
@@ -130,7 +147,7 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
     if (key.length === reveal.key.length && key.every((k, i) => k === reveal.key[i])) return reveal.value
     const value: TextReveal | null =
       canReveal && revealSecret
-        ? { fetch: revealSecret, timeout: revealTimeout ?? 30000, onReveal, label: labels.secretReveal, hideLabel: labels.secretHide, failedLabel: labels.secretRevealFailed }
+        ? { fetch: revealSecret, timeout: revealTimeout ?? 30000, onReveal, write: (v) => scalarText(v), label: labels.secretReveal, hideLabel: labels.secretHide, failedLabel: labels.secretRevealFailed }
         : null
     reveal = { key, value }
     return value
@@ -152,7 +169,7 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
         } catch {
           mask = secretMasks.full(value)
         }
-        const hidden = !given.errors.length && source(given, path)?.text === here.text
+        const hidden = given.get(pathKey(path)) === json(value)
         out.push({ from: here.from, to: here.to, hidden, mask, title: labels.secretText, path })
       }
     }
@@ -161,7 +178,8 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
   }
 
   const unsubscribe = doc.subscribe((change) => {
-    if (change.kind === 'set' || change.kind === 'update') given = doc.parsed()
+    if (change.kind === 'set' || change.kind === 'update' || change.kind === 'props') takeGiven(change.kind)
+    last = doc.parsed()
     if (change.source !== view) text.setText(doc.get(), change.kind === 'set')
     markers()
     secrets()

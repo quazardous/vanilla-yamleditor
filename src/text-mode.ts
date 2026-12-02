@@ -1,7 +1,7 @@
 /**
  * The text mode: CodeMirror 6 with YAML colouring, folding and line markers.
  */
-import { Compartment, EditorState, Prec, RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, Prec, Transaction, RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, GutterMarker, WidgetType, drawSelection, gutter, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
@@ -37,6 +37,8 @@ export interface TextReveal {
   fetch: (path: (string | number)[]) => Promise<string>
   timeout: number
   onReveal?: (path: (string | number)[]) => void
+  /** The value as YAML text, to put in place of the secret's. */
+  write: (value: string) => string
   /** The marker's tooltip, when it can reveal, when it is shown, when the host refused. */
   label: string
   hideLabel: string
@@ -77,45 +79,6 @@ const markerField = StateField.define<RangeSet<GutterMarker>>({
     for (const effect of tr.effects) if (effect.is(setMarkers)) next = effect.value
     return next
   },
-})
-
-/** A revealed value: a read-only block under its line, which pushes the next lines down; never in the text. */
-class RevealedWidget extends WidgetType {
-  constructor(readonly value: string) {
-    super()
-  }
-
-  eq(other: RevealedWidget): boolean {
-    return other.value === this.value
-  }
-
-  toDOM(): HTMLElement {
-    const dom = document.createElement('div')
-    dom.className = 'vye-secret-tip'
-    dom.dataset.role = 'secret-revealed'
-    dom.textContent = this.value
-    return dom
-  }
-
-  ignoreEvent(): boolean {
-    return true
-  }
-}
-
-const setRevealed = StateEffect.define<{ pos: number; value: string } | null>()
-const revealedField = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(value, tr) {
-    // Any edit hides it
-    let next = tr.docChanged ? Decoration.none : value
-    for (const effect of tr.effects)
-      if (effect.is(setRevealed)) {
-        const shown = effect.value
-        next = shown ? Decoration.set([Decoration.widget({ widget: new RevealedWidget(shown.value), block: true, side: 1 }).range(shown.pos)]) : Decoration.none
-      }
-    return next
-  },
-  provide: (field) => EditorView.decorations.from(field),
 })
 
 class SecretWidget extends WidgetType {
@@ -214,8 +177,9 @@ export class TextMode {
   private silent = false
   private secrets: TextSecret[] = []
   private revealOption: TextReveal | null = null
-  /** The secret shown in its bubble, by path key, and the one the host refused. */
+  /** The secret revealed in the text (by path key), with its text before and the value written; and the one the host refused. */
   private revealed: string | null = null
+  private revealedText: { original: string; shown: string } | null = null
   private failed: string | null = null
   private revealTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -243,7 +207,6 @@ export class TextMode {
       secretField,
       secretClick,
       markerField,
-      revealedField,
       gutter({
         class: 'vye-secret-gutter',
         markers: (view) => view.state.field(markerField),
@@ -279,7 +242,8 @@ export class TextMode {
         return
       }
       const change = minimalChange(this.getText(), text)
-      if (change) this.view.dispatch({ changes: change })
+      // The host's text (an echo, a reload): not the user's edit, so Undo does not undo it
+      if (change) this.view.dispatch({ changes: change, annotations: Transaction.addToHistory.of(false) })
     } finally {
       this.silent = false
     }
@@ -314,7 +278,7 @@ export class TextMode {
       if (seen.has(line)) continue
       seen.add(line)
       const key = JSON.stringify(s.path)
-      const reveal = s.hidden ? this.revealOption : null
+      const reveal = s.hidden || this.revealed === key ? this.revealOption : null
       let marker: SecretMarker
       if (!reveal) marker = new SecretMarker('🔒', s.title, 'locked', key)
       else if (this.revealed === key) marker = new SecretMarker('👁', reveal.hideLabel, 'revealed', key)
@@ -325,12 +289,17 @@ export class TextMode {
     this.view.dispatch({ effects: setMarkers.of(builder.finish()) })
   }
 
-  /** The gutter's 👁: ask the host for the value and show it under the line, or hide it. */
+  /**
+   * The gutter's 👁: ask the host for the value and write it in place of the
+   * secret's text, editable like the rest (it enters the document). Hidden
+   * again (👁, Escape, the timeout) while unchanged, the text before comes
+   * back; edited, it stays: a new value.
+   */
   async toggleReveal(key: string): Promise<void> {
     const secret = this.secrets.find((s) => JSON.stringify(s.path) === key)
     const reveal = this.revealOption
-    if (!secret || !secret.hidden || !reveal) return
     if (this.revealed === key) return void this.hideRevealed()
+    if (!secret || !secret.hidden || !reveal) return
     this.hideRevealed()
     let value: string
     try {
@@ -343,30 +312,44 @@ export class TextMode {
     const now = this.secrets.find((s) => JSON.stringify(s.path) === key && s.hidden)
     if (!now || this.revealOption !== reveal) return
     this.failed = null
-    this.revealed = key
     reveal.onReveal?.(secret.path)
-    this.view.dispatch({ effects: setRevealed.of({ pos: this.view.state.doc.lineAt(now.to).to, value }) })
+    const original = this.view.state.sliceDoc(now.from, now.to)
+    const shown = reveal.write(value)
+    this.revealed = key
+    this.revealedText = { original, shown }
+    this.view.dispatch({ changes: { from: now.from, to: now.to, insert: shown }, annotations: Transaction.addToHistory.of(false) })
     this.revealTimer = setTimeout(() => this.hideRevealed(), reveal.timeout)
     this.drawMarkers()
   }
 
-  /** Hide the revealed value; false when none was shown (Escape goes on). */
+  /** Hide the revealed value: the text before comes back if it was not edited. False when none was shown (Escape goes on). */
   private hideRevealed(): boolean {
     if (this.revealTimer) clearTimeout(this.revealTimer)
     this.revealTimer = undefined
     if (this.revealed === null) return false
+    const key = this.revealed
+    const text = this.revealedText
     this.revealed = null
-    if (this.view.state.field(revealedField, false)) this.view.dispatch({ effects: setRevealed.of(null) })
+    this.revealedText = null
+    const secret = this.secrets.find((s) => JSON.stringify(s.path) === key)
+    if (secret && text && this.view.state.sliceDoc(secret.from, secret.to) === text.shown)
+      this.view.dispatch({ changes: { from: secret.from, to: secret.to, insert: text.original }, annotations: Transaction.addToHistory.of(false) })
     this.drawMarkers()
     return true
   }
 
   /** Mark the secrets' values: hide the host's, flag the typed ones. */
   setSecrets(secrets: TextSecret[]): void {
-    // The revealed one went (an edit, a new text): its bubble too
-    if (this.revealed !== null && this.view.state.field(revealedField).size === 0) this.revealed = null
-    if (this.revealTimer && this.revealed === null) clearTimeout(this.revealTimer), (this.revealTimer = undefined)
     this.secrets = secrets
+    // The revealed value was edited (a new value), or a new text came: it stays, no longer revealed
+    if (this.revealed !== null) {
+      const now = secrets.find((s) => JSON.stringify(s.path) === this.revealed)
+      if (!now || this.view.state.sliceDoc(now.from, now.to) !== this.revealedText?.shown) {
+        this.revealed = null
+        this.revealedText = null
+        if (this.revealTimer) clearTimeout(this.revealTimer), (this.revealTimer = undefined)
+      }
+    }
     const length = this.view.state.doc.length
     const hidden = new RangeSetBuilder<Decoration>()
     const typed = new RangeSetBuilder<Decoration>()
