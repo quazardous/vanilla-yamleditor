@@ -2,7 +2,7 @@
  * The text mode: CodeMirror 6 with YAML colouring, folding and line markers.
  */
 import { Compartment, EditorState, Prec, RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
-import { Decoration, type DecorationSet, EditorView, GutterMarker, WidgetType, drawSelection, gutter, showTooltip, type Tooltip, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
+import { Decoration, type DecorationSet, EditorView, GutterMarker, WidgetType, drawSelection, gutter, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint'
@@ -79,33 +79,43 @@ const markerField = StateField.define<RangeSet<GutterMarker>>({
   },
 })
 
-/** A revealed value: a read-only bubble under its line, never in the text. */
+/** A revealed value: a read-only block under its line, which pushes the next lines down; never in the text. */
+class RevealedWidget extends WidgetType {
+  constructor(readonly value: string) {
+    super()
+  }
+
+  eq(other: RevealedWidget): boolean {
+    return other.value === this.value
+  }
+
+  toDOM(): HTMLElement {
+    const dom = document.createElement('div')
+    dom.className = 'vye-secret-tip'
+    dom.dataset.role = 'secret-revealed'
+    dom.textContent = this.value
+    return dom
+  }
+
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
 const setRevealed = StateEffect.define<{ pos: number; value: string } | null>()
-const revealedField = StateField.define<Tooltip | null>({
-  create: () => null,
+const revealedField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
   update(value, tr) {
     // Any edit hides it
-    let next = tr.docChanged ? null : value
+    let next = tr.docChanged ? Decoration.none : value
     for (const effect of tr.effects)
       if (effect.is(setRevealed)) {
         const shown = effect.value
-        next = shown
-          ? {
-              pos: shown.pos,
-              above: false,
-              create: () => {
-                const dom = document.createElement('div')
-                dom.className = 'vye-secret-tip'
-                dom.dataset.role = 'secret-revealed'
-                dom.textContent = shown.value
-                return { dom }
-              },
-            }
-          : null
+        next = shown ? Decoration.set([Decoration.widget({ widget: new RevealedWidget(shown.value), block: true, side: 1 }).range(shown.pos)]) : Decoration.none
       }
     return next
   },
-  provide: (field) => showTooltip.from(field),
+  provide: (field) => EditorView.decorations.from(field),
 })
 
 class SecretWidget extends WidgetType {
@@ -335,7 +345,7 @@ export class TextMode {
     this.failed = null
     this.revealed = key
     reveal.onReveal?.(secret.path)
-    this.view.dispatch({ effects: setRevealed.of({ pos: this.view.state.doc.lineAt(now.from).from, value }) })
+    this.view.dispatch({ effects: setRevealed.of({ pos: this.view.state.doc.lineAt(now.to).to, value }) })
     this.revealTimer = setTimeout(() => this.hideRevealed(), reveal.timeout)
     this.drawMarkers()
   }
@@ -354,7 +364,7 @@ export class TextMode {
   /** Mark the secrets' values: hide the host's, flag the typed ones. */
   setSecrets(secrets: TextSecret[]): void {
     // The revealed one went (an edit, a new text): its bubble too
-    if (this.revealed !== null && !this.view.state.field(revealedField)) this.revealed = null
+    if (this.revealed !== null && this.view.state.field(revealedField).size === 0) this.revealed = null
     if (this.revealTimer && this.revealed === null) clearTimeout(this.revealTimer), (this.revealTimer = undefined)
     this.secrets = secrets
     const length = this.view.state.doc.length

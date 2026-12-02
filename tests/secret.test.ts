@@ -404,8 +404,13 @@ describe('the text view gutter', () => {
     await flush()
     expect(revealSecret).toHaveBeenCalledWith(['api', 'token'])
     expect(onReveal).toHaveBeenCalledWith(['api', 'token'])
-    expect(target.querySelector('[data-role="secret-revealed"]')!.textContent).toBe('the-real-value')
-    expect(target.querySelector('.vye-text .cm-content')!.textContent).not.toContain('the-real-value')
+    const bubble = target.querySelector<HTMLElement>('[data-role="secret-revealed"]')!
+    expect(bubble.textContent).toBe('the-real-value')
+    // A block between the lines, in the content (it pushes the next lines down), not a tooltip over them
+    expect(bubble.closest('.cm-tooltip')).toBeNull()
+    expect(bubble.parentElement!.classList.contains('cm-content')).toBe(true)
+    expect(bubble.previousElementSibling!.textContent).toContain('token:')
+    expect([...target.querySelectorAll('.vye-text .cm-line')].map((l) => l.textContent).join('\n')).not.toContain('the-real-value')
     expect(editor.get()).toBe(CONTENT)
     expect(onChange).not.toHaveBeenCalled()
     expect(markers(target)[0].dataset.state).toBe('revealed')

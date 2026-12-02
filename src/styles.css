@@ -891,10 +891,13 @@
   text-decoration: line-through;
 }
 
-/* A revealed value under its line: read only, whole, never in the text */
+/* A revealed value: a block under its line (the next lines move down), read only, whole, never in the text */
 .vye .vye-secret-tip {
-  max-width: min(40rem, 90vw);
+  margin: 0.15rem 0 0.25rem 1.5rem;
   padding: 0.2rem 0.45rem;
+  max-width: min(40rem, 90%);
+  border: 1px dashed var(--vye-border);
+  border-radius: var(--vye-radius);
   font-family: var(--vye-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
