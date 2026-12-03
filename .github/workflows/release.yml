@@ -11,7 +11,7 @@ concurrency:
 # Versioning is local (npx changeset version, then a commit). A push whose
 # version has no v<version> tag yet is a release: the npm pack tarball goes on
 # a GitHub Release, and npm publish (OIDC Trusted Publishing, set on npmjs.com
-# for this repo and release.yml), still allowed to fail until it has run once.
+# for this repo and release.yml; staged publishing: confirm on npmjs.com).
 #
 # id-token: npm Trusted Publishers (OIDC) and provenance, no NPM_TOKEN secret.
 permissions:
@@ -67,7 +67,6 @@ jobs:
           git push origin "v${VERSION}"
           gh release create "v${VERSION}" "$tarball" --verify-tag --title "v${VERSION}" --notes-file notes.md
 
-      - name: npm publish (allowed to fail while the account cannot publish)
+      - name: npm publish
         if: steps.version.outputs.release == 'true'
-        continue-on-error: true
         run: npm publish --ignore-scripts --provenance --loglevel verbose
