@@ -83,6 +83,33 @@ describe('createYamlEditor', () => {
     const { target } = mount()
     expect(row(target, 'stores.paris.enabled').querySelector('.vye-remove')).toBeNull()
     expect(row(target, 'stores.paris.min_stock').querySelector('.vye-remove')).not.toBeNull()
+    // Its key says why
+    expect(row(target, 'stores.paris.enabled').querySelector('.vye-key')!.getAttribute('title')).toContain('Required: cannot be removed')
+  })
+
+  it('tree: the remove button right after the value, before the comment, by default', () => {
+    const { target } = mount({ mode: 'tree' })
+    const head = row(target, 'stores.paris.enabled').querySelector(':scope > .vye-entry-head')!
+    const min = row(target, 'stores.paris.min_stock').querySelector(':scope > .vye-entry-head')!
+    const roles = (h: Element) => [...h.children].map((c) => c.getAttribute('data-role') ?? c.className.split(' ')[0])
+    expect(roles(min).slice(-2)).toEqual(['value', 'remove'])
+    // The required key: no button, its title says why
+    expect(head.querySelector('.vye-remove')).toBeNull()
+    expect(head.querySelector('.vye-key')!.getAttribute('title')).toContain('Required: cannot be removed')
+    // A comment comes after the button
+    const { target: t2 } = (editor!.destroy(), mount({ mode: 'tree', schema: undefined }))
+    const commented = roles(row(t2, 'stores.paris.enabled').querySelector(':scope > .vye-entry-head')!)
+    expect(commented.indexOf('remove')).toBe(commented.indexOf('vye-comment') - 1)
+  })
+
+  it("tree: removeButton 'before' puts it before the key, and updateProps moves it", () => {
+    const { target, editor } = mount({ mode: 'tree', removeButton: 'before' })
+    const first = () => [...row(target, 'stores.paris.min_stock').querySelector(':scope > .vye-entry-head')!.children].find((c) => !c.classList.contains('vye-toggle-space'))!
+    expect(first().classList.contains('vye-remove')).toBe(true)
+    editor.updateProps({ removeButton: 'after' })
+    expect(first().classList.contains('vye-key')).toBe(true)
+    row(target, 'stores.paris.min_stock').querySelector<HTMLButtonElement>('.vye-remove')!.click()
+    expect(editor.get()).not.toContain('min_stock')
   })
 
   it('adds and renames a free key', () => {

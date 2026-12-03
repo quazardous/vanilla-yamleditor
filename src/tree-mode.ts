@@ -21,6 +21,8 @@ export interface TreeLabels {
   addKey: string
   newKey: string
   remove: string
+  /** The tooltip on a required entry's key: why it has no remove button. */
+  requiredEntry: string
   rename: string
   empty: string
   alias: string
@@ -76,6 +78,8 @@ export interface TreeContext {
   onError?: (error: Error) => void
   /** The host's decorations, by path key: icons after the key. */
   decorations?: Map<string, YamlDecoration[]>
+  /** The tree: the remove button right after the value (default) or before the key. The form keeps it at the end of the line. */
+  removeButton?: 'after' | 'before'
 }
 
 type Attrs = Record<string, string | boolean | number | undefined>
@@ -221,7 +225,7 @@ export class TreeMode {
         const declared = !!schema?.properties?.[key]
         const child = this.schemaAt([...path, key])
         const fixed = readOnly || !!child?.readOnly
-        list.appendChild(this.renderEntry(key, item, [...path, key], child, !fixed && !required.has(key), !declared && !fixed))
+        list.appendChild(this.renderEntry(key, item, [...path, key], child, fixed ? false : required.has(key) ? 'required' : true, !declared && !fixed))
       }
       if (!readOnly) list.appendChild(this.renderAddKey(value, path, schema))
     }
@@ -274,7 +278,7 @@ export class TreeMode {
     return row
   }
 
-  private renderEntry(key: string | number | null, value: unknown, path: YamlPath, schema: JsonSchema | undefined, removable: boolean, renamable = false): HTMLElement {
+  private renderEntry(key: string | number | null, value: unknown, path: YamlPath, schema: JsonSchema | undefined, removable: boolean | 'required', renamable = false): HTMLElement {
     const { problems, labels, translate, parsed } = this.ctx
     const id = pathKey(path)
     const messages = problems.get(id) ?? []
@@ -303,6 +307,18 @@ export class TreeMode {
     const technical = this.ctx.variant === 'tree'
     if (technical && !collection) head.appendChild(el('span', 'vye-toggle-space'))
 
+    // The remove button: in the tree, next to the entry (after its value, or before its key); in the form, at the end of the line
+    const place = technical ? (this.ctx.removeButton === 'before' ? 'before' : 'after') : 'end'
+    let remove: HTMLButtonElement | null = null
+    if (removable === true) {
+      remove = el('button', `vye-remove vye-remove-${place}`, { type: 'button', 'aria-label': labels.remove, title: labels.remove, 'data-role': 'remove' }, '×')
+      remove.addEventListener('click', () => this.ctx.edit((t) => deleteAt(t, path)))
+      if (place === 'before') head.appendChild(remove)
+    } else if (place === 'before' && key !== null) {
+      // The keys stay aligned
+      head.appendChild(el('span', 'vye-remove-space'))
+    }
+
     if (key !== null) {
       if (renamable && typeof key === 'string') {
         const input = el('input', 'vye-key vye-key-input', { type: 'text', value: key, 'aria-label': labels.rename, 'data-role': 'key' })
@@ -320,6 +336,12 @@ export class TreeMode {
       } else {
         const text = typeof key === 'number' ? `${key}` : translate(schema?.title ?? key)
         head.appendChild(el('span', `vye-key${typeof key === 'number' ? ' vye-index' : ''}${schema?.deprecated ? ' vye-deprecated' : ''}`, { title: typeof key === 'string' ? key : undefined }, text))
+      }
+      // A required entry has no remove button: its key says why
+      if (removable === 'required') {
+        const keyEl = head.lastElementChild as HTMLElement
+        keyEl.title = [keyEl.title, labels.requiredEntry].filter(Boolean).join(' — ')
+        keyEl.classList.add('vye-key-required')
       }
       if (technical) head.appendChild(el('span', 'vye-colon', {}, ':'))
     }
@@ -341,16 +363,12 @@ export class TreeMode {
       if (control instanceof HTMLTextAreaElement) head.classList.add('vye-entry-head-multiline')
     }
 
-    if (removable) {
-      const remove = el('button', 'vye-remove', { type: 'button', 'aria-label': labels.remove, title: labels.remove, 'data-role': 'remove' }, '×')
-      remove.addEventListener('click', () => this.ctx.edit((t) => deleteAt(t, path)))
-      head.appendChild(remove)
-    }
+    if (remove && place !== 'before') head.appendChild(remove)
 
     const comment = commentAt(parsed.doc, path)
     if (technical) {
-      // Before the remove button, which sits at the end of the line
-      if (comment) head.insertBefore(el('span', 'vye-comment', {}, comment.split('\n').map((line) => `# ${line}`).join(' ')), head.querySelector('.vye-remove'))
+      // After the value and its remove button
+      if (comment) head.appendChild(el('span', 'vye-comment', {}, comment.split('\n').map((line) => `# ${line}`).join(' ')))
     } else {
       // A set secret: its x-placeholder goes to the help (the input shows another one, or none)
       const note = isSecret(schema) && !collection && schema!['x-placeholder'] && !(value === null || value === undefined || value === '') ? translate(schema!['x-placeholder']) : null

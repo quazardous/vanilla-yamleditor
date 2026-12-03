@@ -55,6 +55,7 @@ For several views of the same document at once, in elements of your own, see [Ad
 | `suggest` | `(source, { path, prefix, document }) => Promise<values>`: values computed by your app for the `x-suggest` fields; see [Schema](schema.md#suggestions) |
 | `completion` | the text view completes keys and values from the schema (default `true` with a schema); see below |
 | `decorations` | `[{ path, icon?, text?, severity?, tooltip?, onClick? }]`: your marks on entries, in every view; see below |
+| `removeButton` | the tree: where the remove button (×) sits, `'after'` the value (default) or `'before'` the key; see below |
 
 Besides syntax errors, the editor warns (`severity: 'warning'`, in `status().problems`, never blocking) on valid YAML that was hardly meant: `port :: 8080` is the key `port :`, since a `:` only ends a key before a space or the end of the line; a quoted key with spaces around it. The messages are in `labels` (`colonKey`, `spacedKey`).
 
@@ -80,6 +81,8 @@ editor.updateProps({
 - `severity`: `'info'` (default), `'warn'`, `'danger'`, `'success'`, `'secondary'`: the class `vye-deco-<severity>`, coloured by `--vye-deco-<severity>`.
 - `tooltip`: its `title`. `onClick(path)`: makes it a button; the click goes no further (no folding, no cursor move).
 - A new list replaces the last. They never touch the text, the undo history or `onChange`. A path that is not in the document is skipped; a sequence index is a number (`['list', 1]`); the root (`[]`) is not an entry. While the text does not parse, the text view keeps the last ones.
+
+**Removing an entry.** In the tree, each entry that can go has a × next to it, visible at rest: right after its value (or its `{n}` / `[n]`), before its `# comment`, or before its key with `removeButton: 'before'` (`updateProps` moves it). In the tab order it follows the value: `Tab` then `Enter` removes the entry. The form keeps it at the end of the line. A required entry (`required` in the schema) has none; its key's tooltip says why (`labels.requiredEntry`, *Required: cannot be removed*). Its colour: `--vye-remove-fg` (see [Theming](theming.md)).
 
 **While the text does not parse**, the view never changes by itself. The tree and the form keep showing the last valid state, read only and dimmed, under a banner: *The text does not parse (1 syntax error): its last valid state, read only. Line 3: …* and a **Go to the error** button, which shows the text with the cursor on it (even when `modes` does not offer the text view: it is the only way to fix it; once the text parses, the editor goes back to an offered view). Switching to the tree or the form with a broken text is permitted, in that same state. A content that does not parse from the start opens in the text view when it is offered (there is no valid state to show yet); otherwise the tree or form shows the banner alone. The texts: `labels.unparsable(n)`, `labels.syntaxErrorAt(line, message)`, `labels.goToError`, and `labels.syntaxBlocked` as the tooltip of the tree and form buttons.
 

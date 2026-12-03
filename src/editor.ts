@@ -91,6 +91,8 @@ export interface YamlEditorProps {
   suggest?: YamlSuggestFn
   /** The text view: complete keys and values from the schema (Ctrl+Space, and while typing). Default true (with a schema). */
   completion?: boolean
+  /** The tree: the remove button (×) right after the entry's value (`'after'`, default) or before its key (`'before'`). */
+  removeButton?: 'after' | 'before'
 }
 
 export interface YamlEditor {
@@ -172,6 +174,7 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
     labels,
     frame: false,
     variant: mode === 'form' ? 'form' : 'tree',
+    removeButton: p.removeButton,
     onGoToError: (error) => {
       switchTo('text')
       textView.reveal(error.from)
@@ -246,6 +249,7 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
         textView.setLabels(labels)
         treeView.setLabels(labels)
       }
+      if (next.removeButton) treeView.setRemoveButton(next.removeButton)
       if (next.mode && next.mode !== mode) api.setMode(next.mode)
       // The document reads again, and its subscriber above fixes the view (one no longer offered, a broken text)
       doc.updateProps(documentProps(p, next))

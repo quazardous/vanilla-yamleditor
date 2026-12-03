@@ -39,6 +39,7 @@ export const defaultViewLabels: YamlViewLabels = {
   addKey: 'Add',
   newKey: 'new key',
   remove: 'Remove',
+  requiredEntry: 'Required: cannot be removed',
   rename: 'Key name',
   empty: '(empty)',
   alias: 'An alias: edit it in the text view',
@@ -72,6 +73,8 @@ export interface YamlViewOptions {
    * banner calls it with the first error (show it in a text view). No button without it.
    */
   onGoToError?: (error: YamlSyntaxError) => void
+  /** The tree: the remove button (×) right after the entry's value (`'after'`, default) or before its key (`'before'`). */
+  removeButton?: 'after' | 'before'
 }
 
 export interface YamlView {
@@ -96,6 +99,8 @@ export interface YamlTreeView extends YamlView {
   setVariant(variant: TreeVariant): void
   /** Hidden by its host: no drawing until shown again. Default true. */
   setActive(active: boolean): void
+  /** Where the tree puts the remove button (see YamlViewOptions.removeButton). */
+  setRemoveButton(place: 'after' | 'before'): void
 }
 
 function frameFor(target: HTMLElement, options: YamlViewOptions, cls: string): { element: HTMLElement; host: HTMLElement } {
@@ -287,6 +292,7 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
   let readOnly = !!options.readOnly
   let labels: YamlViewLabels = { ...defaultViewLabels, ...options.labels }
   let active = true
+  let removeButton = options.removeButton ?? 'after'
   let view: YamlTreeView
   /** The last text that parsed, and whether the tree now draws it (stale). */
   let lastValid: ParsedYaml | null = doc.parsed().errors.length ? null : doc.parsed()
@@ -346,6 +352,7 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       decorations: decorationsByPath(parsed, decorations),
       suggest: suggest ? (source, path, prefix) => suggest(source, { path, prefix, document: parsed.value }) : undefined,
       onError,
+      removeButton,
     })
   }
 
@@ -376,6 +383,12 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
     setActive(next) {
       if (next === active) return
       active = next
+      render()
+    },
+    setRemoveButton(next) {
+      if (next === removeButton) return
+      removeButton = next
+      drawnStale = null
       render()
     },
     destroy() {

@@ -41,9 +41,9 @@ An edit in the form shows in the text at once (as an edit: undo in the text take
 
 ## The views
 
-`mountTextView(doc, target, options)`, `mountTreeView(…)` and `mountFormView(…)` each draw in `target`, in a frame of their own (the `.vye` border and theme variables; `frame: false` to do without). Options: `readOnly` (per view: a read-only form next to an editable text, say), `labels`, and for the tree and form `onGoToError` (below).
+`mountTextView(doc, target, options)`, `mountTreeView(…)` and `mountFormView(…)` each draw in `target`, in a frame of their own (the `.vye` border and theme variables; `frame: false` to do without). Options: `readOnly` (per view: a read-only form next to an editable text, say), `labels`, and for the tree and form `onGoToError` (below) and `removeButton` (`'after'` the value, default, or `'before'` the key; see [Editor](editor.md)).
 
-Each view returns `{ element, revealPath(path), focus(), setReadOnly(readOnly), setLabels(labels), destroy() }`; the text view also `reveal(offset)`.
+Each view returns `{ element, revealPath(path), focus(), setReadOnly(readOnly), setLabels(labels), destroy() }`; the text view also `reveal(offset)`, the tree and form views `setVariant(variant)`, `setActive(active)` and `setRemoveButton(place)`.
 
 **While the text does not parse**, the tree and form views show its last valid state, read only and dimmed, under a banner (*The text does not parse (N syntax errors): its last valid state, read only. Line 3: …*), and are editable again as soon as it parses. A view mounted on a text that never parsed shows the banner alone. Their `onGoToError(error)` option adds a **Go to the error** button to the banner, called with the first error (`{ message, from, to, line, col }`): show it in your text view, `textView.reveal(error.from)`. Mount a text view somewhere, or nobody can fix it.
 

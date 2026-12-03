@@ -632,16 +632,23 @@
   text-overflow: ellipsis;
 }
 
-/* The remove button only on the line under the pointer or the focus */
+/* The remove button next to the entry (after its value, or before its key), visible at rest */
 .vye-view-tree .vye-remove {
+  flex: none;
+  margin-left: 0;
   width: 1.25rem;
   height: 1.25rem;
-  opacity: 0;
+  color: var(--vye-remove-fg, var(--vye-muted));
 }
 
-.vye-view-tree .vye-entry-head:hover .vye-remove,
+.vye-view-tree .vye-remove:hover,
 .vye-view-tree .vye-remove:focus-visible {
-  opacity: 1;
+  color: var(--vye-error);
+}
+
+.vye-view-tree .vye-remove-space {
+  flex: none;
+  width: 1.25rem;
 }
 
 .vye-view-tree .vye-hint,
