@@ -4,7 +4,7 @@
  * of the same document stays in step (see docs/linked-views.md).
  */
 import type { YamlDocument } from './document'
-import { cssPath, locate, pathKey, rangeAt, scalarText, valueAt, type ParsedYaml, type YamlPath } from './model'
+import { cssPath, locate, pathKey, rangeAt, scalarText, valueAt, type ParsedYaml, type YamlPath, type YamlSyntaxError } from './model'
 import { secretPaths } from './schema'
 import { TextMode, type TextDecoration, type TextMarker, type TextReveal, type TextSecret } from './text-mode'
 import { TreeMode, type TreeLabels, type TreeProblem, type TreeVariant } from './tree-mode'
@@ -24,8 +24,12 @@ function decorationsByPath(parsed: ParsedYaml, decorations: YamlDecoration[] | u
 }
 
 export interface YamlViewLabels extends TreeLabels {
-  /** The tree and the form, while the text does not parse. */
+  /** The tree and the form, while the text does not parse (they show its last valid state, read only). */
   unparsable: (syntaxErrors: number) => string
+  /** The first syntax error, after `unparsable`. */
+  syntaxErrorAt: (line: number, message: string) => string
+  /** The button that shows the error in the text (`onGoToError`). */
+  goToError: string
   /** The text view: the tooltip on a secret's value. */
   secretText: string
 }
@@ -50,7 +54,9 @@ export const defaultViewLabels: YamlViewLabels = {
   secretNew: 'New value (unchanged if empty)',
   secretWillReplace: 'Will replace the current secret',
   secretText: 'A secret: left as is, it is kept; select it and type to replace it',
-  unparsable: (n) => `The document does not parse (${n === 1 ? '1 syntax error' : `${n} syntax errors`}): fix it in the text`,
+  unparsable: (n) => `The text does not parse (${n === 1 ? '1 syntax error' : `${n} syntax errors`}): its last valid state, read only`,
+  syntaxErrorAt: (line, message) => `Line ${line}: ${message}`,
+  goToError: 'Go to the error',
 }
 
 export interface YamlViewOptions {
@@ -61,6 +67,11 @@ export interface YamlViewOptions {
    * true; createYamlEditor mounts its views without one, inside its own.
    */
   frame?: boolean
+  /**
+   * The tree and the form, while the text does not parse: a button in their
+   * banner calls it with the first error (show it in a text view). No button without it.
+   */
+  onGoToError?: (error: YamlSyntaxError) => void
 }
 
 export interface YamlView {
@@ -257,28 +268,55 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
 export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: YamlViewOptions & { variant?: TreeVariant } = {}): YamlTreeView {
   const { element, host } = frameFor(target, options, 'vye-tree-host')
   const tree = new TreeMode(host)
+  // While the text does not parse: a banner (the error, a button to it) above the last valid state, read only
   const unparsable = document.createElement('div')
   unparsable.className = 'vye-unparsable'
   unparsable.setAttribute('role', 'status')
-  host.appendChild(unparsable)
+  const unparsableText = document.createElement('span')
+  unparsableText.className = 'vye-unparsable-text'
+  const goTo = document.createElement('button')
+  goTo.type = 'button'
+  goTo.className = 'vye-goto-error'
+  goTo.addEventListener('click', () => {
+    const error = doc.parsed().errors[0]
+    if (error) options.onGoToError?.(error)
+  })
+  unparsable.append(unparsableText, goTo)
+  host.insertBefore(unparsable, host.firstChild)
   let variant: TreeVariant = options.variant ?? 'tree'
   let readOnly = !!options.readOnly
   let labels: YamlViewLabels = { ...defaultViewLabels, ...options.labels }
   let active = true
   let view: YamlTreeView
+  /** The last text that parsed, and whether the tree now draws it (stale). */
+  let lastValid: ParsedYaml | null = doc.parsed().errors.length ? null : doc.parsed()
+  let drawnStale: { parsed: ParsedYaml; variant: TreeVariant; labels: YamlViewLabels } | null = null
 
   function render() {
+    // The last valid state is kept even while hidden: a switch to the tree with a broken text shows it
+    const current = doc.parsed()
+    const broken = current.errors.length > 0
+    if (!broken) lastValid = current
     if (!active) return
-    const parsed = doc.parsed()
-    unparsable.hidden = !parsed.errors.length
-    tree.root.hidden = parsed.errors.length > 0
-    if (parsed.errors.length) {
-      unparsable.textContent = labels.unparsable(parsed.errors.length)
-      return
+    unparsable.hidden = !broken
+    host.classList.toggle('vye-stale', broken)
+    if (broken) {
+      const first = current.errors[0]
+      unparsableText.textContent = `${labels.unparsable(current.errors.length)}. ${labels.syntaxErrorAt(first.line, first.message)}`
+      goTo.textContent = labels.goToError
+      goTo.hidden = !options.onGoToError
+      tree.root.hidden = !lastValid
+      // The last valid state, drawn once while the text stays broken
+      if (!lastValid || (drawnStale && drawnStale.parsed === lastValid && drawnStale.variant === variant && drawnStale.labels === labels)) return
+      drawnStale = { parsed: lastValid, variant, labels }
+    } else {
+      drawnStale = null
+      tree.root.hidden = false
     }
+    const parsed = lastValid!
     // A problem on a missing entry shows on its deepest existing parent, naming what is missing
     const byPath = new Map<string, TreeProblem[]>()
-    for (const problem of doc.status().problems) {
+    for (const problem of broken ? [] : doc.status().problems) {
       let depth = problem.path.length
       while (depth > 0 && !locate(parsed.doc, problem.path.slice(0, depth))) depth--
       const key = pathKey(problem.path.slice(0, depth))
@@ -292,7 +330,7 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       parsed,
       schema,
       problems: byPath,
-      readOnly,
+      readOnly: readOnly || broken,
       labels,
       translate: translate ?? ((s) => s),
       edit: (change) => void doc.edit(change, view),
@@ -306,7 +344,7 @@ export function mountTreeView(doc: YamlDocument, target: HTMLElement, options: Y
       },
       reveal: canReveal && revealSecret ? { fetch: revealSecret, timeout: revealTimeout ?? 30000, onReveal } : undefined,
       decorations: decorationsByPath(parsed, decorations),
-      suggest: suggest ? (source, path, prefix) => suggest(source, { path, prefix, document: doc.parsed().value }) : undefined,
+      suggest: suggest ? (source, path, prefix) => suggest(source, { path, prefix, document: parsed.value }) : undefined,
       onError,
     })
   }

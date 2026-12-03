@@ -50,17 +50,26 @@ describe('linked views', () => {
     form.destroy()
   })
 
-  it('a tree or form view says so while the text does not parse, then comes back', () => {
+  it('a tree or form view shows the last valid state while the text does not parse, then comes back', () => {
     const doc = createYamlDocument({ content: CONTENT })
     const target = div()
+    const onGoToError = vi.fn()
     mountTreeView(doc, target)
     doc.update('stores: [1\n')
     expect(target.querySelector<HTMLElement>('.vye-unparsable')!.hidden).toBe(false)
     expect(target.querySelector('.vye-unparsable')!.textContent).toMatch(/does not parse \(1 syntax error/)
-    expect(target.querySelector<HTMLElement>('.vye-tree')!.hidden).toBe(true)
+    expect(row(target, 'stores.paris.min_stock').querySelector('input')!.disabled).toBe(true)
+    // No button without onGoToError
+    expect(target.querySelector<HTMLElement>('.vye-goto-error')!.hidden).toBe(true)
     doc.update(CONTENT)
     expect(target.querySelector<HTMLElement>('.vye-unparsable')!.hidden).toBe(true)
-    expect(row(target, 'stores.paris.min_stock')).not.toBeNull()
+    expect(row(target, 'stores.paris.min_stock').querySelector('input')!.disabled).toBe(false)
+    // With it: called with the first error
+    const other = div()
+    mountTreeView(doc, other, { onGoToError })
+    doc.update('stores: [1\n')
+    other.querySelector<HTMLButtonElement>('.vye-goto-error')!.click()
+    expect(onGoToError).toHaveBeenCalledWith(expect.objectContaining({ line: 2 }))
   })
 
   it('destroying a view leaves the document and the other views', () => {

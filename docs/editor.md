@@ -35,7 +35,7 @@ For several views of the same document at once, in elements of your own, see [Ad
 | Prop | |
 |---|---|
 | `content` | the YAML text |
-| `mode` | the view to start in: `'text'`, `'tree'` or `'form'`; default: form with a schema, tree without (among `modes`), text while the text does not parse |
+| `mode` | the view to start in: `'text'`, `'tree'` or `'form'`; default: form with a schema, tree without (among `modes`), text (when offered) for a content that does not parse |
 | `modes` | the views offered, in the order of their buttons, such as `['text', 'form']` (default all three) |
 | `schema` | a JSON Schema, see below: the tree and form controls and the built-in validation |
 | `validator` | `(value, parsed) => [{ path, message }]`: extra checks |
@@ -81,9 +81,9 @@ editor.updateProps({
 - `tooltip`: its `title`. `onClick(path)`: makes it a button; the click goes no further (no folding, no cursor move).
 - A new list replaces the last. They never touch the text, the undo history or `onChange`. A path that is not in the document is skipped; a sequence index is a number (`['list', 1]`); the root (`[]`) is not an entry. While the text does not parse, the text view keeps the last ones.
 
-Switching to the tree or form mode is refused while the text has syntax errors: the editor stays on the text and shows them. A text that stops parsing (an `update()` from the host, say) shows as text, even when `modes` does not offer it, since that is the only way to fix it; once it parses, the editor goes back to an offered view.
+**While the text does not parse**, the view never changes by itself. The tree and the form keep showing the last valid state, read only and dimmed, under a banner: *The text does not parse (1 syntax error): its last valid state, read only. Line 3: …* and a **Go to the error** button, which shows the text with the cursor on it (even when `modes` does not offer the text view: it is the only way to fix it; once the text parses, the editor goes back to an offered view). Switching to the tree or the form with a broken text is permitted, in that same state. A content that does not parse from the start opens in the text view when it is offered (there is no valid state to show yet); otherwise the tree or form shows the banner alone. The texts: `labels.unparsable(n)`, `labels.syntaxErrorAt(line, message)`, `labels.goToError`, and `labels.syntaxBlocked` as the tooltip of the tree and form buttons.
 
-**Your own buttons.** With `modeSwitch: false` (or `mainMenuBar: false` for no bar at all), drive the views from the host: `getModes()` lists the ones offered, `canSetMode(mode)` says whether one can be shown now (refused: a mode not offered, or tree / form while the text does not parse), `setMode(mode)` shows it, `onChangeMode` tells when it changed, and `onChange` gives the syntax errors with each edit.
+**Your own buttons.** With `modeSwitch: false` (or `mainMenuBar: false` for no bar at all), drive the views from the host: `getModes()` lists the ones offered, `canSetMode(mode)` says whether one can be shown now (refused: a mode not offered), `setMode(mode)` shows it, `onChangeMode` tells when it changed, and `onChange` gives the syntax errors with each edit.
 
 ```js
 const editor = createYamlEditor({ target, props: { content, schema, modes: ['form', 'text'], modeSwitch: false } })

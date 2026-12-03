@@ -106,20 +106,53 @@ describe('createYamlEditor', () => {
     expect(editor.status().problems.map((p) => p.message)).toEqual(['Must be ≥ 0', 'not this week', 'server says no'])
   })
 
-  it('refuses the tree mode while the text has syntax errors', () => {
+  it('a text that does not parse: the tree stays, its last valid state read only, the error and a button to it', () => {
     const onChangeMode = vi.fn()
-    const { target, editor } = mount({ onChangeMode })
-    expect(editor.setMode('text')).toBe(true)
-    editor.update('a: [1\n')
-    expect(editor.setMode('tree')).toBe(false)
+    const { target, editor } = mount({ mode: 'tree', onChangeMode })
+    const banner = () => target.querySelector<HTMLElement>('.vye-unparsable')!
+    expect(banner().hidden).toBe(true)
+    editor.update('stores:\n  paris: [1\n')
+    // No switch by itself
+    expect(editor.getMode()).toBe('tree')
+    expect(onChangeMode).not.toHaveBeenCalled()
+    expect(banner().hidden).toBe(false)
+    expect(banner().textContent).toMatch(/does not parse \(1 syntax error\).*Line \d+:/)
+    // The last valid state, read only
+    const input = row(target, 'stores.paris.min_stock').querySelector('input')!
+    expect(input.value).toBe('3')
+    expect(input.disabled).toBe(true)
+    expect(target.querySelector('.vye-tree-host')!.classList.contains('vye-stale')).toBe(true)
+    // Go to the error: the text, the cursor on it
+    banner().querySelector<HTMLButtonElement>('.vye-goto-error')!.click()
     expect(editor.getMode()).toBe('text')
+    expect(onChangeMode.mock.calls.map((c) => c[0])).toEqual(['text'])
+    // Back to the tree with the error: permitted, in the same state
+    expect(editor.canSetMode('form')).toBe(true)
+    expect(editor.setMode('form')).toBe(true)
+    expect(target.querySelector('.vye-tab-form')!.hasAttribute('aria-disabled')).toBe(false)
+    expect(target.querySelector('.vye-tab-form')!.getAttribute('title')).toMatch(/last valid state/)
     expect(target.querySelector('.vye-status')!.textContent).toMatch(/syntax/)
-    expect(target.querySelector('.vye-tab-tree')!.getAttribute('aria-disabled')).toBe('true')
-    expect(editor.setMode('form')).toBe(false)
-    expect(target.querySelector('.vye-tab-form')!.getAttribute('aria-disabled')).toBe('true')
-    editor.update('a: [1]\n')
-    expect(editor.setMode('tree')).toBe(true)
-    expect(onChangeMode.mock.calls.map((c) => c[0])).toEqual(['text', 'tree'])
+    // Fixed: editable again
+    editor.update(CONTENT.replace('min_stock: 3', 'min_stock: 4'))
+    expect(banner().hidden).toBe(true)
+    expect(row(target, 'stores.paris.min_stock').querySelector('input')!.value).toBe('4')
+    expect(row(target, 'stores.paris.min_stock').querySelector('input')!.disabled).toBe(false)
+  })
+
+  it('the last valid state is the latest, even when it was typed while the tree was hidden', () => {
+    const { target, editor } = mount({ mode: 'text' })
+    editor.update(CONTENT.replace('min_stock: 3', 'min_stock: 7'))
+    editor.update('stores: [\n')
+    editor.setMode('tree')
+    expect(row(target, 'stores.paris.min_stock').querySelector('input')!.value).toBe('7')
+  })
+
+  it('filling an empty value in the form keeps the text valid', () => {
+    const { target, editor } = mount({ content: 'stores:\n  paris:\n    enabled: true\n    note:\n' })
+    change(row(target, 'stores.paris.note').querySelector('input')!, 'hello')
+    expect(editor.get()).toBe('stores:\n  paris:\n    enabled: true\n    note: hello\n')
+    expect(editor.status().syntaxErrors).toEqual([])
+    expect(editor.getMode()).toBe('form')
   })
 
   it('opens in text mode when the content does not parse', () => {
@@ -182,16 +215,24 @@ describe('modes', () => {
     expect(editor.getMode()).toBe('form')
   })
 
-  it('a text that does not parse shows as text, even when text is not offered; back once it parses', () => {
+  it('text not offered: the form stays with a broken text; go to the error shows the text, back once it parses', () => {
     const onChangeMode = vi.fn()
-    const { editor } = mount({ modes: ['form'], onChangeMode })
+    const { target, editor } = mount({ modes: ['form'], onChangeMode })
     expect(editor.canSetMode('text')).toBe(false)
     editor.update('a: [1\n')
+    expect(editor.getMode()).toBe('form')
+    target.querySelector<HTMLButtonElement>('.vye-goto-error')!.click()
     expect(editor.getMode()).toBe('text')
-    expect(editor.canSetMode('form')).toBe(false)
     editor.update(CONTENT)
     expect(editor.getMode()).toBe('form')
     expect(onChangeMode.mock.calls.map((c) => c[0])).toEqual(['text', 'form'])
+  })
+
+  it('a content that does not parse, text not offered: the tree opens on the banner alone', () => {
+    const { target, editor } = mount({ content: 'a: [1\n', modes: ['tree'] })
+    expect(editor.getMode()).toBe('tree')
+    expect(target.querySelector<HTMLElement>('.vye-unparsable')!.hidden).toBe(false)
+    expect(target.querySelector<HTMLElement>('.vye-tree')!.hidden).toBe(true)
   })
 })
 

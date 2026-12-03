@@ -87,6 +87,50 @@ describe('setValue keeps the rest of the text', () => {
   })
 })
 
+describe('an edit never leaves a text that does not parse', () => {
+  const BASE = `# c\nrules:\n  - type: a  # x\n    into: |\n      multi\n      line\n  - b\n  -\nmap: {a: 1, b: 2}\nflow: [x, y]\nname: "q"\nkey: plain\nempty:\ncommented: # nothing yet\nlast:`
+  const VALUES: unknown[] = ['v', 'a: b', '- x', '#x', ' a ', 'a #b', '"', "'", '{', '[', '|', '>', '*a', '&a', '!t', '%', '@', '`', 'a\nb', '\t', 'x:', ':', '? q', '', 'null', 'yes', '1e3', '\\', 'é', 3, true, null, [1, 'a: b'], { k: '#' }]
+  const PATHS = [['rules', 0, 'type'], ['rules', 0, 'into'], ['rules', 1], ['rules', 2], ['map', 'a'], ['flow', 0], ['name'], ['key'], ['empty'], ['commented'], ['last'], ['nope']]
+
+  it('setValue, addKey, addItem, renameKey with tricky values on every kind of place', () => {
+    const bad: string[] = []
+    const check = (what: string, run: () => string) => {
+      let out: string
+      try {
+        out = run()
+      } catch (err) {
+        if (err instanceof YamlEditError) return
+        throw err
+      }
+      if (parseYaml(out).errors.length) bad.push(what)
+    }
+    for (const v of VALUES) {
+      for (const p of PATHS) check(`set ${JSON.stringify(p)} ${JSON.stringify(v)}`, () => setValue(BASE, p, v))
+      check(`addKey ${JSON.stringify(v)}`, () => addKey(BASE, [], String(v) || 'k', v))
+      check(`addKey map ${JSON.stringify(v)}`, () => addKey(BASE, ['map'], 'z', v))
+      check(`addItem ${JSON.stringify(v)}`, () => addItem(BASE, ['rules'], v))
+      check(`addItem flow ${JSON.stringify(v)}`, () => addItem(BASE, ['flow'], v))
+      check(`rename ${JSON.stringify(v)}`, () => renameKey(BASE, [], 'key', String(v) || 'k'))
+    }
+    expect(bad).toEqual([])
+  }, 30000)
+
+  it('a value given to an empty key or item: a space after its indicator', () => {
+    expect(setValue('a: 1\nempty:\n', ['empty'], 'v')).toBe('a: 1\nempty: v\n')
+    expect(setValue('empty:\na: 1\n', ['empty'], 3)).toBe('empty: 3\na: 1\n')
+    expect(setValue('list:\n  -\n', ['list', 0], 'x')).toBe('list:\n  - x\n')
+    // A comment on the line stays after the value
+    expect(setValue('a: # c\nb: 1\n', ['a'], 'v')).toBe('a: v # c\nb: 1\n')
+    expect(setValue('a: # c\nb: 1\n', ['a'], { k: 1 })).toBe('a: # c\n  k: 1\nb: 1\n')
+    expect(setValue('r:\n  - # c\n', ['r', 0], { a: 1, b: 2 })).toBe('r:\n  - a: 1 # c\n    b: 2\n')
+  })
+
+  it('a mapping or a list as a list item: its lines under its first', () => {
+    expect(addItem('r:\n  - b\n', ['r'], { a: 1, b: 2 })).toBe('r:\n  - b\n  - a: 1\n    b: 2\n')
+    expect(addItem('r:\n  - b\n', ['r'], [1, 2])).toBe('r:\n  - b\n  - - 1\n    - 2\n')
+  })
+})
+
 describe('structural edits', () => {
   it('adds a key after the last one, at its column', () => {
     const out = addKey(CONF, ['filters', 'paris'], 'max_stock', 10)

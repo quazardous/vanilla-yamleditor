@@ -207,7 +207,8 @@ function mapValueText(value: unknown, keyCol: number, style: Style, flow = false
 /** What follows `- ` for a sequence item. */
 function seqValueText(value: unknown, dashCol: number, style: Style): string {
   const out = new Document([value]).toString({ ...stringifyOptions(style), indentSeq: false }).replace(/\n$/, '').slice(2)
-  return reindent(out, dashCol + 2)
+  // Its continuation lines are already indented past their own `- `
+  return reindent(out, dashCol)
 }
 
 /** Shift the continuation lines of generated text to a column. */
@@ -257,9 +258,32 @@ export function setValue(text: string, path: YamlPath, value: unknown): string {
   ) {
     // Keep a quoted style only for a string staying a string
     const type = typeof value === 'string' && typeof node.value === 'string' ? node.type : undefined
+    if (isEmpty(node) && !inFlow(loc)) return fillEmpty(text, node.range[0], scalarText(value, type))
     return text.slice(0, node.range[0]) + scalarText(value, type) + text.slice(node.range[1])
   }
   return replaceValue(text, doc, path, loc, value)
+}
+
+/** A value with nothing written (`key:`, `-`): it may be followed by a comment on its line. */
+const isEmpty = (node: unknown): node is Node => isScalar(node) && !!node.range && node.range[0] === node.range[1]
+const inFlow = (loc: Located) => !!loc.parent?.flow
+
+/**
+ * Write a value where an empty one stood, at `at`: after its indicator with a
+ * space, a comment on the line kept after the value's first line; a block
+ * value (starting with a newline) goes after the whole line.
+ */
+function fillEmpty(text: string, at: number, generated: string): string {
+  let lineEnd = text.indexOf('\n', at)
+  if (lineEnd < 0) lineEnd = text.length
+  if (generated.startsWith('\n')) return text.slice(0, lineEnd) + generated + text.slice(lineEnd)
+  const before = text.slice(0, at).replace(/[ \t]+$/, '')
+  const comment = text.slice(at, lineEnd).trim()
+  const value = generated.replace(/^[ \t]+/, '')
+  const nl = value.indexOf('\n')
+  const first = nl < 0 ? value : value.slice(0, nl)
+  const more = nl < 0 ? '' : value.slice(nl)
+  return before + ' ' + first + (comment ? ' ' + comment : '') + more + text.slice(lineEnd)
 }
 
 function replaceRoot(text: string, doc: Document, value: unknown): string {
@@ -285,12 +309,14 @@ function replaceValue(text: string, doc: Document, path: YamlPath, loc: Located,
   if (pair) {
     const key = pair.key as Node
     const colon = text.indexOf(':', key.range![1])
-    const end = node?.range ? valueEnd(text, node) : colon + 1
+    if (!node?.range || isEmpty(node)) return fillEmpty(text, node?.range ? node.range[0] : colon + 1, mapValueText(value, column(text, key.range![0]), style))
+    const end = valueEnd(text, node)
     return text.slice(0, colon + 1) + mapValueText(value, column(text, key.range![0]), style) + text.slice(end)
   }
   // A block sequence item
   const start = node!.range![0]
   const dash = text.lastIndexOf('-', start - 1)
+  if (isEmpty(node)) return fillEmpty(text, start, seqValueText(value, column(text, dash), style))
   return text.slice(0, dash + 2) + seqValueText(value, column(text, dash), style) + text.slice(valueEnd(text, node!))
 }
 

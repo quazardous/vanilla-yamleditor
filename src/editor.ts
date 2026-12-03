@@ -4,8 +4,9 @@
  * A YamlDocument (document.ts), a bar (the mode buttons and a status) and two
  * views (views.ts): the text, and the tree / form. The text is the single
  * source of truth: the text view edits it directly, the tree and form views
- * through model.ts patches. Switching to them is refused while the text has
- * syntax errors, which then show at their line. `editor.document` takes more
+ * through model.ts patches. While the text has syntax errors the view never
+ * changes by itself: the tree and the form show the last valid state, read
+ * only, with the error and a button to it in the text. `editor.document` takes more
  * views, mounted anywhere (docs/linked-views.md).
  */
 import { createYamlDocument, defaultDocumentLabels, type YamlDocument, type YamlDocumentLabels, type YamlStatus } from './document'
@@ -33,7 +34,7 @@ export const defaultLabels: YamlEditorLabels = {
   tree: 'Tree',
   form: 'Form',
   modes: 'View',
-  syntaxBlocked: 'Fix the syntax errors before switching to the tree or form view',
+  syntaxBlocked: 'The text does not parse: the tree and the form show its last valid state, read only',
   syntaxErrors: (n) => (n === 1 ? '1 syntax error' : `${n} syntax errors`),
   warnings: (n) => (n === 1 ? '1 warning' : `${n} warnings`),
   ...defaultDocumentLabels,
@@ -45,11 +46,12 @@ export type YamlEditorStatus = YamlStatus
 export interface YamlEditorProps {
   /** The YAML text. */
   content?: string
-  /** The view to start in. Default, among `modes`: 'form' with a schema, 'tree' without, else the other structured one, else 'text'; 'text' while the text does not parse. */
+  /** The view to start in. Default, among `modes`: 'form' with a schema, 'tree' without, else the other structured one, else 'text'; 'text' (when offered) for a content that does not parse. */
   mode?: YamlEditorMode
   /**
-   * The views offered, in the order of their buttons. Default all three. While
-   * the text does not parse the text view shows anyway: it is the only way to fix it.
+   * The views offered, in the order of their buttons. Default all three. The
+   * tree and form's "go to the error" shows the text view even when not offered:
+   * it is the only way to fix a text that does not parse.
    */
   modes?: YamlEditorMode[]
   /** A JSON Schema (subset, see schema.ts): the tree and form controls and the built-in validation. */
@@ -101,7 +103,7 @@ export interface YamlEditor {
   update(content: string): void
   updateProps(props: Partial<YamlEditorProps>): void
   getMode(): YamlEditorMode
-  /** False when refused: a mode not in `modes`, or tree / form while the text has syntax errors. */
+  /** False when refused: a mode not in `modes`. With syntax errors, tree and form show the last valid state, read only. */
   setMode(mode: YamlEditorMode): boolean
   /** The views offered (`modes`), for a host that draws its own buttons. */
   getModes(): YamlEditorMode[]
@@ -132,7 +134,8 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
   }
   const broken = () => doc.parsed().errors.length > 0
   let mode: YamlEditorMode = p.mode && allowed().includes(p.mode) ? p.mode : defaultMode()
-  if (broken()) mode = 'text'
+  // Nothing valid to show yet: the text, when offered
+  if (broken() && allowed().includes('text')) mode = 'text'
 
   const root = document.createElement('div')
   root.className = 'vye'
@@ -164,7 +167,17 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
 
   // The two views, inside the editor's own frame
   const textView = mountTextView(doc, body, { readOnly: !!p.readOnly, labels, frame: false })
-  const treeView = mountTreeView(doc, body, { readOnly: !!p.readOnly, labels, frame: false, variant: mode === 'form' ? 'form' : 'tree' })
+  const treeView = mountTreeView(doc, body, {
+    readOnly: !!p.readOnly,
+    labels,
+    frame: false,
+    variant: mode === 'form' ? 'form' : 'tree',
+    onGoToError: (error) => {
+      switchTo('text')
+      textView.reveal(error.from)
+      textView.focus()
+    },
+  })
 
   function renderChrome() {
     root.classList.toggle('vye-readonly', !!p.readOnly)
@@ -183,7 +196,6 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
     const parsed = doc.parsed()
     const blocked = parsed.errors.length > 0
     for (const m of ['tree', 'form'] as const) {
-      tabs[m].setAttribute('aria-disabled', String(blocked))
       tabs[m].title = blocked ? labels.syntaxBlocked : ''
     }
     const warnings = blocked ? 0 : doc.status().problems.filter((pb) => pb.severity === 'warning').length
@@ -209,11 +221,11 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
     renderChrome()
   }
 
-  // After every change: a text that does not parse shows as text, the only way
-  // to fix it; once it parses, back to an offered view if the text view is not one
+  // After every change: the view stays (the tree and the form show the last
+  // valid state while the text does not parse); once it parses, back to an
+  // offered view if the text view, shown to fix it, is not one
   doc.subscribe(() => {
-    if (broken() && mode !== 'text') switchTo('text')
-    else if (!broken() && !allowed().includes(mode)) switchTo(defaultMode())
+    if (!broken() && !allowed().includes(mode)) switchTo(defaultMode())
     else renderChrome()
   })
 
@@ -242,19 +254,14 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
     setMode(next) {
       if (next === mode) return true
       if (!allowed().includes(next)) return false
-      if (next !== 'text' && broken()) {
-        status.textContent = labels.syntaxBlocked
-        textView.reveal(doc.parsed().errors[0].from)
-        return false
-      }
       switchTo(next)
       return true
     },
     getModes: () => [...allowed()],
-    canSetMode: (next) => allowed().includes(next) && (next === 'text' || !broken()),
+    canSetMode: (next) => allowed().includes(next),
     status: () => doc.status(),
     revealPath(path) {
-      if (mode === 'text' || broken()) textView.revealPath(path)
+      if (mode === 'text') textView.revealPath(path)
       else treeView.revealPath(path)
     },
     focus() {
