@@ -1,5 +1,12 @@
 # @quazardous/vanilla-yamleditor
 
+## 0.14.0
+
+### Minor Changes
+
+- 850d393: Tree: an empty value can be found and filled. It keeps a useful width (10 characters at least, its placeholder's otherwise) and a dashed frame (`vye-blank`), with its help as placeholder: the first example, else `x-placeholder`, else the description, else the title. An added item or key gets the focus, on its first empty field (a required key to fill). A click on an entry's key or colon focuses its field. The add buttons are easier to read: no longer faded to 35 % in the tree (75 %), the accent mixed with the text colour, bolder, and a new `--vye-add-fg` variable to set it.
+- 2000526: The view no longer changes by itself on a syntax error: while the text does not parse, the tree and the form show its last valid state, read only, under a banner with the error (`labels.syntaxErrorAt`) and a **Go to the error** button (`labels.goToError`) that shows the text there. Switching to the tree or the form with a broken text is permitted, in that state: `setMode` and `canSetMode` only refuse a mode not offered, and the tabs lose `aria-disabled`. The linked tree and form views do the same, the button with their new `onGoToError` option. Fixes, edits that broke the text: a value given to an empty key (`key:`) or item (`-`) was written without a space (`key:v`), or glued to a comment on its line; a mapping or a list added as a list item had its next lines indented too far.
+
 ## 0.13.0
 
 ### Minor Changes
