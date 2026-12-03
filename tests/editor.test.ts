@@ -276,6 +276,47 @@ describe('tree mode', () => {
     change(row(target, 'list[1]').querySelector<HTMLInputElement>('[data-role="value"]')!, 'z')
     expect(editor.get()).toBe('a: 2 # one\nlist: [x, z]\n')
   })
+
+  it('an empty value: a useful width, a frame, its help as placeholder', () => {
+    const schema: JsonSchema = { type: 'object', properties: { name: { type: 'string', description: 'The rule name (unique)' }, other: { type: 'string' }, count: { type: 'integer', 'x-placeholder': 'how many' } } }
+    const { target } = mount({ schema, mode: 'tree', content: "name: ''\nother: ''\ncount:\n" })
+    const input = row(target, 'name').querySelector('input')!
+    expect(input.placeholder).toBe('The rule name (unique)')
+    expect(input.classList.contains('vye-blank')).toBe(true)
+    expect(input.style.width).toBe('calc(22ch + 0.6rem)')
+    // No help: ten characters at least
+    expect(row(target, 'other').querySelector('input')!.style.width).toBe('calc(10ch + 0.6rem)')
+    expect(row(target, 'count').querySelector('input')!.placeholder).toBe('how many')
+    // Typed: as wide as its text, no frame
+    change(input, 'abc')
+    expect(row(target, 'name').querySelector('input')!.classList.contains('vye-blank')).toBe(false)
+  })
+
+  it('an added item gets the focus on its first empty field; an added key on its value', () => {
+    const schema: JsonSchema = {
+      type: 'object',
+      properties: {
+        rules: { type: 'array', items: { type: 'object', required: ['when', 'name'], properties: { when: { type: 'object' }, name: { type: 'string' } } } },
+        note: { type: 'string' },
+      },
+    }
+    const { target, editor } = mount({ schema, mode: 'tree', content: 'rules: []\n' })
+    row(target, 'rules').parentElement!.querySelector<HTMLButtonElement>('[data-path="rules"] [data-role="add"]')!.click()
+    expect(editor.get()).toContain('name:')
+    expect(document.activeElement).toBe(row(target, 'rules[0].name').querySelector('input'))
+    target.querySelector<HTMLButtonElement>('[data-role="add:note"]')!.click()
+    expect(document.activeElement).toBe(row(target, 'note').querySelector('input'))
+  })
+
+  it('a click on the key or the colon focuses the field', () => {
+    const { target } = mount({ mode: 'tree' })
+    const head = row(target, 'stores.paris.min_stock').querySelector<HTMLElement>(':scope > .vye-entry-head')!
+    head.querySelector<HTMLElement>('.vye-colon')!.click()
+    expect(document.activeElement).toBe(head.querySelector('input'))
+    ;(document.activeElement as HTMLElement).blur()
+    head.querySelector<HTMLElement>('.vye-key')!.click()
+    expect(document.activeElement).toBe(head.querySelector('input'))
+  })
 })
 
 describe('schema: choices, variants, read only', () => {

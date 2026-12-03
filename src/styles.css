@@ -456,18 +456,21 @@
 
 .vye-add {
   padding: 0.15rem 0.6rem;
-  border: 1px dashed var(--vye-border);
+  border: 1px dashed color-mix(in srgb, var(--vye-add-fg, color-mix(in srgb, var(--vye-accent) 70%, var(--vye-fg))) 60%, transparent);
   border-radius: var(--vye-radius);
   background: transparent;
-  color: var(--vye-accent);
+  /* The accent darkened by the text colour: a light accent stays readable, not taken for disabled */
+  color: var(--vye-add-fg, color-mix(in srgb, var(--vye-accent) 70%, var(--vye-fg)));
   cursor: pointer;
   font: inherit;
   font-size: 0.8125rem;
+  font-weight: 500;
 }
 
 .vye-add:hover,
 .vye-add:focus-visible {
-  border-color: var(--vye-accent);
+  border-style: solid;
+  border-color: var(--vye-add-fg, color-mix(in srgb, var(--vye-accent) 70%, var(--vye-fg)));
 }
 
 .vye-new-key {
@@ -546,6 +549,24 @@
 .vye-view-tree .vye-input:focus,
 .vye-view-tree .vye-key-input:focus {
   background: var(--vye-input-bg);
+}
+
+/* An empty value: a frame to find it, and its width (fitWidth) */
+.vye-view-tree .vye-input.vye-blank:not(:disabled) {
+  border: 1px dashed var(--vye-border);
+  background: var(--vye-input-bg);
+}
+
+.vye-view-tree .vye-input.vye-blank::placeholder {
+  color: var(--vye-muted);
+  font-style: italic;
+  opacity: 1;
+}
+
+/* The line leads to its field */
+.vye-entry-head:has(> [data-role='value']:not(:disabled)) > .vye-key,
+.vye-entry-head:has(> [data-role='value']:not(:disabled)) > .vye-colon {
+  cursor: text;
 }
 
 .vye-view-tree .vye-key-input {
@@ -632,7 +653,8 @@
 .vye-view-tree .vye-add-row {
   gap: 0.3rem;
   margin: 0 0 0.15rem 1.25rem;
-  opacity: 0.35;
+  /* Discreet, never taken for disabled */
+  opacity: 0.75;
 }
 
 .vye-view-tree .vye-add-row:hover,

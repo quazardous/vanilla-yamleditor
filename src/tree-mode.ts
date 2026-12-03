@@ -91,9 +91,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, attrs: 
   return node
 }
 
-/** An input as wide as its text (or its placeholder), following the typing. */
+/**
+ * An input as wide as its text (or its placeholder), following the typing. An
+ * empty one keeps a useful width and a class (`vye-blank`) that draws its frame.
+ */
 function fitWidth(input: HTMLInputElement) {
-  const fit = () => (input.style.width = `calc(${Math.max((input.value || input.placeholder).length, 1)}ch + 0.6rem)`)
+  const fit = () => {
+    const blank = input.value === ''
+    const chars = blank ? Math.min(Math.max(input.placeholder.length, 10), 40) : Math.max(input.value.length, 1)
+    input.style.width = `calc(${chars}ch + 0.6rem)`
+    input.classList.toggle('vye-blank', blank)
+  }
   fit()
   input.addEventListener('input', fit)
 }
@@ -124,6 +132,8 @@ export class TreeMode {
   private timers = new Set<ReturnType<typeof setTimeout>>()
   /** The host's suggestions being asked: their answers no longer count after a redraw. */
   private requests = new Set<SuggestRequest>()
+  /** The entry an add creates (its path key): it gets the focus on the redraw the add makes. */
+  private focusNext: string | null = null
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'vye-tree', { role: 'tree' })
@@ -170,6 +180,24 @@ export class TreeMode {
       const row = this.root.querySelector<HTMLElement>(`[data-path="${cssPath(focus.path)}"]`)
       row?.querySelector<HTMLElement>(focus.role ? `[data-role="${focus.role}"]` : 'input, select, textarea, button')?.focus()
     }
+    if (this.focusNext !== null) {
+      // A new entry: its first empty field (a required key to fill), else its first field
+      const row = this.root.querySelector<HTMLElement>(`[data-path="${cssPath(this.focusNext)}"]`)
+      const fields = [...(row?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('[data-role="value"]:not(:disabled), [data-role="key"]') ?? [])]
+      const target = fields.find((f) => !(f instanceof HTMLSelectElement) && f.type !== 'checkbox' && f.value === '') ?? fields[0]
+      target?.focus()
+    }
+  }
+
+  /** Make an add, then focus the entry it creates at `path`. */
+  private add(path: YamlPath, change: (text: string) => string): void {
+    this.focusNext = pathKey(path)
+    try {
+      this.ctx.edit(change)
+    } finally {
+      // The redraw (if the edit went through) happened in edit()
+      this.focusNext = null
+    }
   }
 
   private renderChildren(value: unknown, path: YamlPath, schema: JsonSchema | undefined): HTMLElement {
@@ -183,7 +211,8 @@ export class TreeMode {
       })
       if (!readOnly && (schema?.maxItems === undefined || value.length < schema.maxItems)) {
         const add = el('button', 'vye-add', { type: 'button', 'data-role': 'add' }, `+ ${labels.addItem}`)
-        add.addEventListener('click', () => this.ctx.edit((t) => addItem(t, path, defaultFor(schema?.items, this.ctx.schema))))
+        const at = [...path, value.length]
+        add.addEventListener('click', () => this.add(at, (t) => addItem(t, path, defaultFor(schema?.items, this.ctx.schema))))
         list.appendChild(el('div', 'vye-add-row', { 'data-path': pathKey(path) })).appendChild(add)
       }
     } else if (isObject(value)) {
@@ -209,7 +238,7 @@ export class TreeMode {
     if (!types.length || types.includes('object')) list.appendChild(this.renderAddKey({}, [], schema))
     if (!types.length || types.includes('array')) {
       const add = el('button', 'vye-add', { type: 'button', 'data-role': 'add' }, `+ ${this.ctx.labels.addItem}`)
-      add.addEventListener('click', () => this.ctx.edit((t) => addItem(t, [], defaultFor(schema?.items, this.ctx.schema))))
+      add.addEventListener('click', () => this.add([0], (t) => addItem(t, [], defaultFor(schema?.items, this.ctx.schema))))
       list.appendChild(el('div', 'vye-add-row', { 'data-path': '' })).appendChild(add)
     }
     return list
@@ -224,7 +253,7 @@ export class TreeMode {
       const title = this.ctx.translate(prop.title ?? key)
       const technical = this.ctx.variant === 'tree'
       const btn = el('button', 'vye-add', { type: 'button', 'data-role': `add:${key}`, title: technical && title !== key ? title : undefined }, `+ ${technical ? key : title}`)
-      btn.addEventListener('click', () => this.ctx.edit((t) => addKey(t, path, key, defaultFor(prop, this.ctx.schema))))
+      btn.addEventListener('click', () => this.add([...path, key], (t) => addKey(t, path, key, defaultFor(prop, this.ctx.schema))))
       row.appendChild(btn)
     }
     // A free key: where the schema allows other keys (explicitly, when it declares properties)
@@ -236,7 +265,7 @@ export class TreeMode {
       const add = () => {
         const key = input.value.trim()
         if (!key || key in value) return input.focus()
-        this.ctx.edit((t) => addKey(t, path, key, defaultFor(typeof extra === 'object' ? extra : undefined, this.ctx.schema)))
+        this.add([...path, key], (t) => addKey(t, path, key, defaultFor(typeof extra === 'object' ? extra : undefined, this.ctx.schema)))
       }
       btn.addEventListener('click', add)
       input.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), add()))
@@ -253,6 +282,11 @@ export class TreeMode {
     const row = el('div', `vye-entry${flag}`, { 'data-path': id, role: 'treeitem' })
     const head = el('div', 'vye-entry-head')
     row.appendChild(head)
+    // A click on the line (the key, the colon, the space after) goes to its field
+    head.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('input, select, textarea, button, label, a, .vye-decos')) return
+      head.querySelector<HTMLElement>(':scope > [data-role="value"]:not(:disabled), :scope > .vye-bool input:not(:disabled)')?.focus()
+    })
 
     const collection = isCollection(value)
     const isOpen = this.open.get(id) ?? path.length < OPEN_DEPTH
@@ -382,7 +416,7 @@ export class TreeMode {
         max: schema?.maximum,
         step: schema?.multipleOf ?? (type === 'integer' ? 1 : 'any'),
         disabled: readOnly,
-        placeholder: nullable ? 'null' : example(schema),
+        placeholder: nullable ? 'null' : this.placeholder(schema),
         'data-role': 'value',
       })
       this.suggest(input, schema, path)
@@ -398,7 +432,7 @@ export class TreeMode {
     const multiline = schema?.format === 'textarea' || text.includes('\n')
     const input = multiline
       ? el('textarea', 'vye-input vye-textarea', { rows: Math.min(Math.max(text.split('\n').length, 2), 12), disabled: readOnly, 'data-role': 'value' })
-      : el('input', 'vye-input vye-string', { type: 'text', disabled: readOnly, placeholder: value === null ? 'null' : example(schema), 'data-role': 'value' })
+      : el('input', 'vye-input vye-string', { type: 'text', disabled: readOnly, placeholder: value === null ? 'null' : this.placeholder(schema), 'data-role': 'value' })
     input.value = text
     if (input instanceof HTMLInputElement) this.suggest(input, schema, path)
     input.addEventListener('change', () => {
@@ -592,6 +626,14 @@ export class TreeMode {
   }
 
   /** tree: the value coloured by its type, and an input as wide as its text. */
+  /** An empty field's placeholder: the first example, else `x-placeholder`; in the tree also the description, else the title (the form shows them already). */
+  private placeholder(schema: JsonSchema | undefined): string | undefined {
+    const own = example(schema)
+    if (own !== undefined) return own
+    const text = schema?.['x-placeholder'] ?? (this.ctx.variant === 'tree' ? (schema?.description ?? schema?.title) : undefined)
+    return text ? this.ctx.translate(text) : undefined
+  }
+
   private typed(input: HTMLInputElement | HTMLTextAreaElement, type: string): HTMLElement {
     if (this.ctx.variant === 'form') return input
     input.classList.add(`vye-t-${type}`)
