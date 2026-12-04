@@ -79,6 +79,7 @@ export {
   effective,
   defaultSchemaMessages,
   isSecret,
+  namedKeys,
   secretPaths,
   schemaAt,
   validate,

@@ -168,7 +168,8 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
   }
 
   // The two views, inside the editor's own frame
-  const textView = mountTextView(doc, body, { readOnly: !!p.readOnly, labels, frame: false })
+  // The line being typed holds its syntax error: the bar waits too
+  const textView = mountTextView(doc, body, { readOnly: !!p.readOnly, labels, frame: false, onHold: () => renderChrome() })
   const treeView = mountTreeView(doc, body, {
     readOnly: !!p.readOnly,
     labels,
@@ -197,7 +198,7 @@ export function createYamlEditor({ target, props = {} }: { target: HTMLElement; 
       tabs[m].classList.toggle('vye-tab-active', mode === m)
     }
     const parsed = doc.parsed()
-    const blocked = parsed.errors.length > 0
+    const blocked = parsed.errors.length > 0 && !(mode === 'text' && textView.holdsErrors())
     for (const m of ['tree', 'form'] as const) {
       tabs[m].title = blocked ? labels.syntaxBlocked : ''
     }

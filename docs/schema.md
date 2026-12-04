@@ -9,6 +9,11 @@ A subset of JSON Schema, enough for configuration files:
 - `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`;
 - `minLength`, `maxLength`, `pattern`, and `format: 'textarea'`;
 - `properties`, `required` and `additionalProperties`. With a schema as `additionalProperties`, the map takes any key, each value shaped by that schema (stores by name, for instance);
+- `propertyNames`: the keys' own schema (`enum`, `const`, `pattern`, `minLength`, `maxLength`). A key it does not allow is a schema error on that key (`schemaMessages.propertyName`); a declared property is always allowed. Its `enum` (or `const`) names the keys of a table whose keys come from a closed list: they are offered when adding a key, in the text (completion) and in the tree and form (the new key field's suggestions), each with `additionalProperties` as its value's schema:
+
+  ```json
+  { "type": "object", "additionalProperties": { "type": "string" }, "propertyNames": { "enum": ["chronopost", "dpd", "ups"] } }
+  ```
 - `items`, `minItems`, `maxItems`;
 - `readOnly` (the value is shown, not editable, and the entry cannot be removed or renamed; it applies below it too), `deprecated` (struck through, and a warning while the entry is there), `examples` (the first one as the input's placeholder, and the values offered when there is no `x-suggestions`, see below);
 - local `$ref` (`#/$defs/…`, `#/definitions/…`);

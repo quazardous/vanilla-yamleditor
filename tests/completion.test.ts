@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { forEachDiagnostic } from '@codemirror/lint'
 import { CompletionContext, completionStatus, currentCompletions, startCompletion, type Completion, type CompletionResult } from '@codemirror/autocomplete'
 import { createYamlEditor, cursorContext, yamlCompletion, type JsonSchema, type YamlEditor, type YamlEditorProps, type YamlSuggestFn } from '../src/index'
 
@@ -139,6 +140,31 @@ describe('values', () => {
   })
 })
 
+/** A table: keys from a closed list (propertyNames), any of them a string. */
+const TABLE: JsonSchema = {
+  type: 'object',
+  properties: { chronopost: { type: 'string' }, dpd: { type: 'string' } },
+  additionalProperties: { type: 'string', enum: ['A', 'B'] },
+  propertyNames: { enum: ['ahg', 'autre', 'calberson', 'cchezvous', 'chronopost', 'dpd', 'ups'] },
+}
+
+describe('keys from propertyNames', () => {
+  it('offers the properties and the propertyNames enum still absent, the prefix filters', async () => {
+    expect(labels(await complete('dpd: x\n|', { schema: TABLE }))).toEqual(['chronopost', 'ahg', 'autre', 'calberson', 'cchezvous', 'ups'])
+    // While typing (not explicit): the list opens on a prefix; CodeMirror filters by it
+    const typed = await complete('dpd: x\nca|', { schema: TABLE, explicit: false })
+    expect(typed!.from).toBe(7)
+    expect(labels(typed)).toContain('calberson')
+    // A key from the list: its value from additionalProperties
+    expect(labels(await complete('ups: |', { schema: TABLE }))).toEqual(['A', 'B'])
+  })
+
+  it('in a nested table, without properties', async () => {
+    const schema: JsonSchema = { type: 'object', properties: { carrier: { type: 'object', additionalProperties: { type: 'string' }, propertyNames: { enum: ['dpd', 'ups'] } } } }
+    expect(labels(await complete('carrier:\n  ups: x\n  |', { schema }))).toEqual(['dpd'])
+  })
+})
+
 describe('in the editor', () => {
   let editor: YamlEditor | null = null
   afterEach(() => {
@@ -193,5 +219,56 @@ describe('in the editor', () => {
     startCompletion(cm)
     await opened(cm)
     expect(completionStatus(cm.state)).toBe('active')
+  })
+
+  it('the line being typed holds its syntax error: until the cursor leaves the line, or 2 s without typing', () => {
+    vi.useFakeTimers()
+    try {
+      const { cm, target, editor } = mount({ content: 'dpd: x\n', schema: TABLE })
+      const errors = () => {
+        let n = 0
+        forEachDiagnostic(cm.state, (d) => void (d.severity === 'error' && n++))
+        return n
+      }
+      const bar = () => target.querySelector('.vye-status')!.textContent
+      const type = (insert: string) => cm.dispatch({ changes: { from: cm.state.doc.length, insert }, selection: { anchor: cm.state.doc.length + insert.length } })
+      type('c')
+      type('a')
+      // The text does not parse, the host knows; the view waits
+      expect(editor.status().syntaxErrors.length).toBeGreaterThan(0)
+      expect(errors()).toBe(0)
+      expect(bar()).toBe('')
+      vi.advanceTimersByTime(1500)
+      type('l')
+      vi.advanceTimersByTime(1500)
+      expect(errors()).toBe(0)
+      // A pause: shown
+      vi.advanceTimersByTime(600)
+      expect(errors()).toBe(1)
+      expect(bar()).toContain('syntax error')
+      // Finished on the same line: nothing more; a name outside the list is a schema error on the key
+      type('berson: A')
+      expect(errors()).toBe(0)
+      cm.dispatch({ changes: { from: 7, to: 16, insert: 'cal' } })
+      expect(editor.status().syntaxErrors).toEqual([])
+      expect(editor.status().problems.map((p) => p.message)).toEqual(['"cal" is not an allowed name here'])
+      cm.dispatch({ changes: { from: 7, to: 10, insert: 'calberson' } })
+      // Typing again on a line that broke: held again; leaving the line shows it
+      type('\nfoo')
+      expect(errors()).toBe(0)
+      cm.dispatch({ selection: { anchor: 0 } })
+      expect(errors()).toBe(1)
+      expect(bar()).toContain('syntax error')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a text already broken elsewhere: errors are shown while typing', () => {
+    const { cm } = mount({ content: 'a: [\nb: 1\n', schema: TABLE })
+    cm.dispatch({ changes: { from: cm.state.doc.length, insert: 'c' }, selection: { anchor: cm.state.doc.length + 1 } })
+    let n = 0
+    forEachDiagnostic(cm.state, (d) => void (d.severity === 'error' && n++))
+    expect(n).toBeGreaterThan(0)
   })
 })

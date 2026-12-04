@@ -12,7 +12,7 @@
  * comments and formatting stay.
  */
 import { addItem, addKey, commentAt, cssPath, deleteAt, isAliasAt, pathKey, renameKey, setValue, type ParsedYaml, type YamlPath } from './model'
-import { choicesOf, defaultFor, isSecret, schemaAt as schemaAtIn, typesOf, valueType, type JsonSchema, type JsonSchemaType } from './schema'
+import { choicesOf, defaultFor, isSecret, namedKeys, schemaAt as schemaAtIn, typesOf, valueType, type JsonSchema, type JsonSchemaType } from './schema'
 import { decorationElement, type YamlDecoration } from './decorations'
 import { mergeSuggestions, schemaSuggestions, suggestSource, SuggestRequest, type SuggestionItem, type YamlSuggestion } from './suggestions'
 
@@ -262,14 +262,24 @@ export class TreeMode {
     }
     // A free key: where the schema allows other keys (explicitly, when it declares properties)
     const extra = schema?.additionalProperties
-    const freeKeys = schema?.properties ? extra === true || typeof extra === 'object' : extra !== false
+    // The names the schema gives (properties, propertyNames' enum) still absent: offered while typing a key
+    const named = this.ctx.schema ? namedKeys(schema, this.ctx.schema, Object.keys(value)) : []
+    const listed = named.some((n) => !n.declared)
+    const freeKeys = schema?.properties ? extra === true || typeof extra === 'object' || (listed && extra !== false) : extra !== false
     if (freeKeys) {
       const input = el('input', 'vye-new-key', { type: 'text', placeholder: this.ctx.labels.newKey, 'aria-label': this.ctx.labels.newKey, 'data-role': 'new-key' })
+      if (named.length) {
+        const list = el('datalist', 'vye-suggestions', { id: `vye-suggestions-${++datalistSeq}` })
+        list.replaceChildren(...named.map((n) => el('option', undefined, { value: n.key, label: n.title ? this.ctx.translate(n.title) : undefined })))
+        this.root.appendChild(list)
+        input.setAttribute('list', list.id)
+      }
       const btn = el('button', 'vye-add', { type: 'button', 'data-role': 'add-key' }, `+ ${this.ctx.labels.addKey}`)
       const add = () => {
         const key = input.value.trim()
         if (!key || key in value) return input.focus()
-        this.add([...path, key], (t) => addKey(t, path, key, defaultFor(typeof extra === 'object' ? extra : undefined, this.ctx.schema)))
+        const own = schema?.properties?.[key] ?? (typeof extra === 'object' ? extra : undefined)
+        this.add([...path, key], (t) => addKey(t, path, key, defaultFor(own, this.ctx.schema)))
       }
       btn.addEventListener('click', add)
       input.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), add()))

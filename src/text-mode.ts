@@ -189,6 +189,8 @@ export interface TextModeOptions {
   text: string
   readOnly: boolean
   onChange: (text: string) => void
+  /** The cursor moved (after onChange when the text changed too). */
+  onSelection?: () => void
 }
 
 /** The smallest change turning a into b: the common start and end stay. */
@@ -263,9 +265,16 @@ export class TextMode {
       Prec.high(keymap.of([{ key: 'Escape', run: () => this.hideRevealed() }])),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !this.silent) this.options.onChange(update.state.doc.toString())
+        if (update.selectionSet) this.options.onSelection?.()
       }),
     ]
     return EditorState.create({ doc: text, extensions })
+  }
+
+  /** The cursor's line number (1-based). */
+  cursorLine(): number {
+    const { state } = this.view
+    return state.doc.lineAt(state.selection.main.head).number
   }
 
   getText(): string {

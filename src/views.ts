@@ -73,6 +73,12 @@ export interface YamlViewOptions {
    * banner calls it with the first error (show it in a text view). No button without it.
    */
   onGoToError?: (error: YamlSyntaxError) => void
+  /**
+   * The text view: its syntax errors are held while the user types on a line
+   * that broke a text that parsed (until the cursor leaves the line, or 2 s
+   * without typing); called when that starts and ends.
+   */
+  onHold?: (held: boolean) => void
   /** The tree: the remove button (×) right after the entry's value (`'after'`, default) or before its key (`'before'`). */
   removeButton?: 'after' | 'before'
 }
@@ -92,7 +98,12 @@ export interface YamlView {
 export interface YamlTextView extends YamlView {
   /** Put the cursor at an offset of the text and bring it into view. */
   reveal(offset: number): void
+  /** Its syntax errors are held for now: the user is typing the line that broke the text (see onHold). */
+  holdsErrors(): boolean
 }
+
+/** How long a syntax error on the line being typed waits after the last keystroke. */
+export const TYPING_HOLD_MS = 2000
 
 export interface YamlTreeView extends YamlView {
   /** tree or form: the same entries in two looks. */
@@ -121,10 +132,28 @@ function frameFor(target: HTMLElement, options: YamlViewOptions, cls: string): {
 export function mountTextView(doc: YamlDocument, target: HTMLElement, options: YamlViewOptions = {}): YamlTextView {
   const { element, host } = frameFor(target, options, 'vye-text')
   let view: YamlTextView
-  const text = new TextMode({ parent: host, text: doc.get(), readOnly: !!options.readOnly, onChange: (next) => doc.input(next, view) })
+  const text = new TextMode({ parent: host, text: doc.get(), readOnly: !!options.readOnly, onChange: (next) => doc.input(next, view), onSelection: () => typing && text.cursorLine() !== typing.line && endTyping() })
+
+  // The line being typed: a text that parsed, broken by that line, shows no error
+  // until the cursor leaves the line or the typing pauses (a key not yet finished)
+  let typing: { line: number; ok: boolean } | null = null
+  let held = false
+  let holdTimer: ReturnType<typeof setTimeout> | undefined
+  function endTyping() {
+    clearTimeout(holdTimer)
+    if (!typing) return
+    typing = null
+    markers()
+  }
 
   function markers() {
     const parsed = doc.parsed()
+    const hold = !!typing?.ok && parsed.errors.length > 0
+    if (hold !== held) {
+      held = hold
+      options.onHold?.(held)
+    }
+    if (held) return text.setMarkers([])
     const { problems } = doc.status()
     const lints = doc.lints()
     const out: TextMarker[] = parsed.errors.map((e) => ({ from: e.from, to: e.to, message: e.message, severity: 'error' }))
@@ -235,6 +264,16 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
 
   const unsubscribe = doc.subscribe((change) => {
     if (change.kind === 'set' || change.kind === 'update' || change.kind === 'props') takeGiven(change.kind)
+    if (change.kind === 'input' && change.source === view) {
+      // Typed here: a new line starts a new hold, only if the text parsed before
+      const line = text.cursorLine()
+      if (!typing || typing.line !== line) typing = { line, ok: !last.errors.length }
+      clearTimeout(holdTimer)
+      holdTimer = setTimeout(endTyping, TYPING_HOLD_MS)
+    } else if (change.kind !== 'props') {
+      clearTimeout(holdTimer)
+      typing = null
+    }
     last = doc.parsed()
     if (change.source !== view) text.setText(doc.get(), change.kind === 'set')
     markers()
@@ -250,6 +289,7 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
   view = {
     element,
     reveal: (offset) => text.reveal(offset),
+    holdsErrors: () => held,
     revealPath(path) {
       const range = rangeAt(doc.parsed().doc, path)
       if (range) text.reveal(range.from)
@@ -262,6 +302,7 @@ export function mountTextView(doc: YamlDocument, target: HTMLElement, options: Y
     },
     destroy() {
       unsubscribe()
+      clearTimeout(holdTimer)
       text.destroy()
       element.remove()
     },

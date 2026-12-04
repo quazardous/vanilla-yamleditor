@@ -46,6 +46,8 @@ export interface JsonSchema {
   properties?: Record<string, JsonSchema>
   required?: string[]
   additionalProperties?: boolean | JsonSchema
+  /** The keys' own schema (`enum`, `const`, `pattern`, `minLength`, `maxLength`): its `enum` is also offered when adding a key. */
+  propertyNames?: JsonSchema
   items?: JsonSchema
   minItems?: number
   maxItems?: number
@@ -104,6 +106,8 @@ export interface SchemaMessages {
   pattern: (p: string) => string
   required: (key: string) => string
   additional: (key: string) => string
+  /** A key that `propertyNames` does not allow. */
+  propertyName: (key: string) => string
   minItems: (n: number) => string
   maxItems: (n: number) => string
   /** No branch of a oneOf / anyOf matches; `variants` are their titles. */
@@ -126,6 +130,7 @@ export const defaultSchemaMessages: SchemaMessages = {
   pattern: (p) => `Must match ${p}`,
   required: (k) => `"${k}" is required`,
   additional: (k) => `"${k}" is not allowed here`,
+  propertyName: (k) => `"${k}" is not an allowed name here`,
   minItems: (n) => `At least ${n} items`,
   maxItems: (n) => `At most ${n} items`,
   oneOf: (v) => `Must match one of: ${v}`,
@@ -334,6 +339,30 @@ export function defaultFor(schema: JsonSchema | undefined, root?: JsonSchema): u
   }
 }
 
+/**
+ * The keys an object may take that a schema names: its `properties`, then
+ * `propertyNames`' `enum` / `const` (a table whose keys come from a closed
+ * list). Present ones are left out; each comes with the schema of its value.
+ */
+export function namedKeys(schema: JsonSchema | undefined, root: JsonSchema, present: Iterable<string> = []): { key: string; schema: JsonSchema | undefined; declared: boolean; title?: string; description?: string }[] {
+  if (!schema) return []
+  const skip = new Set(present)
+  const out: ReturnType<typeof namedKeys> = []
+  for (const [key, prop] of Object.entries(schema.properties ?? {})) {
+    if (skip.has(key)) continue
+    skip.add(key)
+    out.push({ key, schema: prop, declared: true })
+  }
+  const extra = typeof schema.additionalProperties === 'object' ? schema.additionalProperties : undefined
+  const names = effective(schema.propertyNames, undefined, root)
+  for (const choice of choicesOf(names) ?? (names?.const !== undefined ? [{ value: names.const }] : [])) {
+    if (typeof choice.value !== 'string' || skip.has(choice.value)) continue
+    skip.add(choice.value)
+    out.push({ key: choice.value, schema: extra, declared: false, title: choice.title, description: choice.description })
+  }
+  return out
+}
+
 /** Check a value against a schema; every problem carries the path of the value at fault. */
 export function validate(value: unknown, root: JsonSchema, messages: SchemaMessages = defaultSchemaMessages): YamlProblem[] {
   const problems: YamlProblem[] = []
@@ -381,7 +410,14 @@ function check(value: unknown, schema: JsonSchema, root: JsonSchema, messages: S
     } else if (v !== null && typeof v === 'object') {
       const obj = v as Record<string, unknown>
       for (const key of s.required ?? []) if (!(key in obj)) problems.push({ path, message: messages.required(key) })
+      const names = effective(s.propertyNames, undefined, root)
       for (const [key, item] of Object.entries(obj)) {
+        if (names && !s.properties?.[key]) {
+          // The key itself, checked against propertyNames (a declared property is allowed anyway)
+          const wrong: YamlProblem[] = []
+          check(key, names, root, messages, [], wrong)
+          if (wrong.length) problems.push({ path: [...path, key], message: messages.propertyName(key) })
+        }
         const prop = s.properties?.[key]
         if (prop) walk(item, prop, [...path, key])
         else if (s.additionalProperties === false) problems.push({ path: [...path, key], message: messages.additional(key) })

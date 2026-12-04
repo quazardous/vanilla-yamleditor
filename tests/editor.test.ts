@@ -112,6 +112,22 @@ describe('createYamlEditor', () => {
     expect(editor.get()).not.toContain('min_stock')
   })
 
+  it('tree: the new key field offers the names the schema allows, still absent (propertyNames)', () => {
+    const schema: JsonSchema = { type: 'object', properties: { carrier: { type: 'object', additionalProperties: { type: 'string' }, propertyNames: { enum: ['dpd', 'ups', 'chronopost'] } } } }
+    const { target, editor } = mount({ mode: 'tree', schema, content: 'carrier:\n  dpd: D1\n' })
+    const input = row(target, 'carrier').querySelector<HTMLInputElement>('.vye-new-key')!
+    const list = target.querySelector<HTMLDataListElement>(`#${input.getAttribute('list')}`)!
+    expect([...list.options].map((o) => o.value)).toEqual(['ups', 'chronopost'])
+    input.value = 'ups'
+    row(target, 'carrier').querySelector<HTMLButtonElement>('[data-role="add-key"]')!.click()
+    expect(editor.get()).toBe('carrier:\n  dpd: D1\n  ups: ""\n')
+    // A name outside the list: allowed to type, flagged on the entry
+    const again = row(target, 'carrier').querySelector<HTMLInputElement>('.vye-new-key')!
+    again.value = 'fedex'
+    row(target, 'carrier').querySelector<HTMLButtonElement>('[data-role="add-key"]')!.click()
+    expect(row(target, 'carrier.fedex').querySelector('.vye-problem')!.textContent).toBe('"fedex" is not an allowed name here')
+  })
+
   it('adds and renames a free key', () => {
     const { target, editor } = mount()
     const add = row(target, 'stores')

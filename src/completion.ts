@@ -14,7 +14,7 @@ import type { Completion, CompletionContext, CompletionResult, CompletionSource 
 import { startCompletion } from '@codemirror/autocomplete'
 import type { EditorView } from '@codemirror/view'
 import { scalarText, type YamlPath } from './model'
-import { choicesOf, effective, schemaAt, typesOf, type JsonSchema } from './schema'
+import { choicesOf, effective, namedKeys, schemaAt, typesOf, type JsonSchema } from './schema'
 import { mergeSuggestions, schemaSuggestions, suggestSource, type SuggestionItem, type YamlSuggestFn } from './suggestions'
 
 /** Where the cursor is: a key's place (in the object at `path`) or a value's (of the entry at `path`). */
@@ -224,22 +224,22 @@ export function yamlCompletion(options: CompletionOptions): CompletionSource {
       if (!context.explicit && !at.prefix) return null
       const schema = schemaAt(root, at.path, value)
       if (!schema) return null
-      if (kindOf(schema) !== 'object' || !schema.properties) {
+      const keys = kindOf(schema) === 'object' || schema.propertyNames ? namedKeys(schema, root, at.siblings) : []
+      if (!keys.length) {
         // A list item with a plain value: offer the values
-        return at.item ? valuesAt(at.path, schema, at, context, value, options) : null
+        return at.item && kindOf(schema) !== 'object' ? valuesAt(at.path, schema, at, context, value, options) : null
       }
       const required = new Set(schema.required ?? [])
       const props: Completion[] = []
-      for (const [key, prop] of Object.entries(schema.properties)) {
-        if (at.siblings.has(key)) continue
+      for (const { key, schema: prop, title, description } of keys) {
         const child = effective(prop, undefined, root)
         const kind = kindOf(child)
         const pad = ' '.repeat(at.column + 2)
         const insert = kind === 'object' ? `${keyText(key)}:\n${pad}` : kind === 'array' ? `${keyText(key)}:\n${pad}- ` : `${keyText(key)}: `
         props.push({
           label: key,
-          detail: child?.title,
-          info: child?.description,
+          detail: title ?? child?.title,
+          info: description ?? child?.description,
           type: 'property',
           boost: required.has(key) ? 50 : 0,
           section: required.has(key) ? { name: 'required', rank: 0 } : undefined,

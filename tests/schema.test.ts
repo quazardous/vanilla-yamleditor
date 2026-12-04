@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { choicesOf, defaultFor, schemaAt, validate, type JsonSchema } from '../src/schema'
+import { choicesOf, defaultFor, defaultSchemaMessages, namedKeys, schemaAt, validate, type JsonSchema } from '../src/schema'
 
 const SCHEMA: JsonSchema = {
   $defs: { store: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' }, min: { type: 'integer', minimum: 0, default: 2 } }, additionalProperties: false } },
@@ -143,5 +143,25 @@ describe('deprecated', () => {
     const s: JsonSchema = { type: 'object', properties: { old: { type: 'string', deprecated: true } } }
     expect(validate({ old: 'x' }, s)).toEqual([{ path: ['old'], message: '"old" is deprecated', severity: 'warning' }])
     expect(validate({}, s)).toEqual([])
+  })
+})
+
+describe('propertyNames', () => {
+  const table: JsonSchema = { type: 'object', properties: { fixed: { type: 'string' } }, additionalProperties: { type: 'string' }, propertyNames: { enum: ['dpd', 'ups'] } }
+
+  it('a key outside its enum, const or pattern is a schema error on the key; a declared property is allowed', () => {
+    expect(validate({ dpd: 'a', fixed: 'b', fedex: 'c' }, table)).toEqual([{ path: ['fedex'], message: '"fedex" is not an allowed name here' }])
+    const pattern: JsonSchema = { type: 'object', propertyNames: { pattern: '^[a-z]+$', maxLength: 5 } }
+    expect(validate({ ok: 1, Bad: 2, toolong: 3 }, pattern).map((p) => p.path)).toEqual([['Bad'], ['toolong']])
+    expect(validate({ only: 1, other: 2 }, { type: 'object', propertyNames: { const: 'only' } }).map((p) => p.path)).toEqual([['other']])
+    expect(validate({ fedex: 'c' }, table, { ...defaultSchemaMessages, propertyName: (k) => `nom interdit : ${k}` })[0].message).toBe('nom interdit : fedex')
+  })
+
+  it('namedKeys: the properties, then the enum, the present ones left out, each with its value schema', () => {
+    expect(namedKeys(table, table, ['dpd']).map((k) => [k.key, k.declared, k.schema?.type])).toEqual([
+      ['fixed', true, 'string'],
+      ['ups', false, 'string'],
+    ])
+    expect(namedKeys({ type: 'object', propertyNames: { const: 'only' } }, {}).map((k) => k.key)).toEqual(['only'])
   })
 })

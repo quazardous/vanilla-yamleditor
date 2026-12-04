@@ -41,7 +41,7 @@ An edit in the form shows in the text at once (as an edit: undo in the text take
 
 ## The views
 
-`mountTextView(doc, target, options)`, `mountTreeView(…)` and `mountFormView(…)` each draw in `target`, in a frame of their own (the `.vye` border and theme variables; `frame: false` to do without). Options: `readOnly` (per view: a read-only form next to an editable text, say), `labels`, and for the tree and form `onGoToError` (below) and `removeButton` (`'after'` the value, default, or `'before'` the key; see [Editor](editor.md)).
+`mountTextView(doc, target, options)`, `mountTreeView(…)` and `mountFormView(…)` each draw in `target`, in a frame of their own (the `.vye` border and theme variables; `frame: false` to do without). Options: `readOnly` (per view: a read-only form next to an editable text, say), `labels`, for the text view `onHold(held)` (its syntax errors held while the user types the line that broke the text, see [Editor](editor.md); `textView.holdsErrors()` says it now), and for the tree and form `onGoToError` (below) and `removeButton` (`'after'` the value, default, or `'before'` the key; see [Editor](editor.md)).
 
 Each view returns `{ element, revealPath(path), focus(), setReadOnly(readOnly), setLabels(labels), destroy() }`; the text view also `reveal(offset)`, the tree and form views `setVariant(variant)`, `setActive(active)` and `setRemoveButton(place)`.
 

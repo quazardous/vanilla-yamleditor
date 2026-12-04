@@ -61,11 +61,13 @@ Besides syntax errors, the editor warns (`severity: 'warning'`, in `status().pro
 
 **Completion in the text view.** With a schema, the text view offers at the cursor what the schema allows. **Ctrl+Space** opens the list anywhere; it also opens by itself while typing a key, and after `key: `. **Enter** or **Tab** inserts the selected option, **Escape** closes the list.
 
-- At a key's place: the properties the object does not have yet (above and below the cursor), the `required` ones first, with their `title` and `description`. A key whose value is an object opens an indented line; a list, an indented `- `; a scalar, `key: ` and its values right away.
+- At a key's place: the properties the object does not have yet (above and below the cursor), the `required` ones first, with their `title` and `description`, then the names of `propertyNames.enum` it does not have yet (see [Schema](schema.md)). A key whose value is an object opens an indented line; a list, an indented `- `; a scalar, `key: ` and its values right away.
 - At a value's place (after `key: `, or a `- ` item of scalars): the `enum` (with its `x-enumLabels`), the `const` of a `oneOf`, `true` / `false` for a boolean, then the suggestions (`x-suggestions`, else `examples`, then your `suggest` source for an `x-suggest` field, asked again as one types). Values are written as YAML (quoted when needed).
 - In a list item with a discriminator (`type: legacy_fusion`), the keys of the variant it names; `$ref`, `allOf`, `if` / `then` are followed as in the form.
 - The path at the cursor is read from the text itself (indentation, `- ` items), so it works while the text does not parse; the variants are picked from the text without the line being typed, else from the last valid text.
-- Nothing is offered without a schema, where the schema says nothing (free keys), in a comment, in a block scalar (`|`, `>`) or a flow collection (`[…]`, `{…}`). `completion: false` turns it off.
+- Nothing is offered without a schema, where the schema says nothing (free keys without `propertyNames`), in a comment, in a block scalar (`|`, `>`) or a flow collection (`[…]`, `{…}`). `completion: false` turns it off.
+
+**The line being typed.** A key not finished yet (`ca`, on its own line) does not parse. While you type on the line that broke a text that parsed, its syntax error is held: no marker, no underline, no count in the bar, the completion list instead. It shows when the cursor leaves the line, or after 2 seconds without typing. `status()` and `onChange` stay exact meanwhile (the text does not parse), so a host that draws its own message from them should wait too, or leave it to the editor.
 
 **Decorations.** Mark entries with your own icons, such as a change waiting for review: after the key in the tree and the form, in the gutter on the key's line in the text view (where it follows the key as the text changes: its line comes from the path).
 
