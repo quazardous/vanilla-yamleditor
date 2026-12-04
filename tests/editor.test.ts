@@ -116,8 +116,9 @@ describe('createYamlEditor', () => {
     const schema: JsonSchema = { type: 'object', properties: { carrier: { type: 'object', additionalProperties: { type: 'string' }, propertyNames: { enum: ['dpd', 'ups', 'chronopost'] } } } }
     const { target, editor } = mount({ mode: 'tree', schema, content: 'carrier:\n  dpd: D1\n' })
     const input = row(target, 'carrier').querySelector<HTMLInputElement>('.vye-new-key')!
-    const list = target.querySelector<HTMLDataListElement>(`#${input.getAttribute('list')}`)!
-    expect([...list.options].map((o) => o.value)).toEqual(['ups', 'chronopost'])
+    input.dispatchEvent(new Event('focus'))
+    const list = target.querySelector<HTMLElement>(`#${input.getAttribute('aria-controls')}`)!
+    expect([...list.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => o.dataset.key)).toEqual(['ups', 'chronopost'])
     input.value = 'ups'
     row(target, 'carrier').querySelector<HTMLButtonElement>('[data-role="add-key"]')!.click()
     expect(editor.get()).toBe('carrier:\n  dpd: D1\n  ups: ""\n')
@@ -126,6 +127,52 @@ describe('createYamlEditor', () => {
     again.value = 'fedex'
     row(target, 'carrier').querySelector<HTMLButtonElement>('[data-role="add-key"]')!.click()
     expect(row(target, 'carrier.fedex').querySelector('.vye-problem')!.textContent).toBe('"fedex" is not an allowed name here')
+  })
+
+  it('tree: the new key list opens on focus, filters as one types, picks with the keyboard or the mouse', () => {
+    const schema: JsonSchema = {
+      type: 'object',
+      properties: { carrier: { type: 'object', additionalProperties: { type: 'string' }, propertyNames: { enum: ['calberson', 'cchezvous', 'dpd', 'ups', 'chronopost'], 'x-enumLabels': ['Calberson', 'C chez vous'] } } },
+    }
+    const { target, editor } = mount({ mode: 'tree', schema, content: 'carrier:\n  dpd: D1\n' })
+    const input = () => row(target, 'carrier').querySelector<HTMLInputElement>('.vye-new-key')!
+    const list = () => target.querySelector<HTMLElement>(`#${input().getAttribute('aria-controls')}`)!
+    const keys = () => [...list().querySelectorAll<HTMLElement>('[role="option"]')].map((o) => o.dataset.key)
+    const key = (k: string) => input().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+    const type = (text: string) => {
+      input().value = text
+      input().dispatchEvent(new Event('input'))
+    }
+    // Closed until the focus, then every name still absent, with its label
+    expect(list().hidden).toBe(true)
+    input().focus()
+    expect(list().hidden).toBe(false)
+    expect(input().getAttribute('aria-expanded')).toBe('true')
+    expect(keys()).toEqual(['calberson', 'cchezvous', 'ups', 'chronopost'])
+    expect(list().querySelector('[data-key="calberson"] .vye-picker-title')!.textContent).toBe('Calberson')
+    // Typed: those starting with it, then those containing it; the match marked
+    type('c')
+    expect(keys()).toEqual(['calberson', 'cchezvous', 'chronopost'])
+    type('ch')
+    expect(keys()).toEqual(['chronopost', 'cchezvous'])
+    expect(list().querySelector('.vye-picker-match')!.textContent).toBe('ch')
+    // Escape closes, ↓ reopens and chooses, Enter adds the chosen one
+    key('Escape')
+    expect(list().hidden).toBe(true)
+    key('ArrowDown')
+    key('ArrowDown')
+    expect(input().getAttribute('aria-activedescendant')).toBe(list().querySelectorAll('[role="option"]')[1].id)
+    key('Enter')
+    expect(editor.get()).toBe('carrier:\n  dpd: D1\n  cchezvous: ""\n')
+    // Nothing chosen: Enter adds the text typed
+    input().focus()
+    type('fret')
+    key('Enter')
+    expect(editor.get()).toContain('  fret: ""\n')
+    // A click on a name adds it
+    input().focus()
+    list().querySelector<HTMLElement>('[data-key="ups"]')!.click()
+    expect(editor.get()).toContain('  ups: ""\n')
   })
 
   it('adds and renames a free key', () => {

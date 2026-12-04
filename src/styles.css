@@ -1062,3 +1062,72 @@
   padding: 0.35rem 0.6rem;
   max-width: 22rem;
 }
+
+/* The "new key" field's list: the names the schema allows, under the field */
+.vye-new-key-field {
+  position: relative;
+  display: inline-flex;
+}
+
+.vye-picker {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 20;
+  min-width: 100%;
+  max-width: 24rem;
+  max-height: 14rem;
+  margin: 0;
+  padding: 0.2rem 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--vye-border);
+  border-radius: var(--vye-radius);
+  background: var(--vye-bg);
+  color: var(--vye-fg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  font-size: 0.8125rem;
+}
+
+.vye-picker[hidden] {
+  display: none;
+}
+
+.vye-picker-item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.15rem 0.6rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vye-picker-item:hover {
+  background: var(--vye-active-line);
+}
+
+.vye-picker-item.vye-picker-active {
+  background: var(--vye-accent);
+  color: var(--vye-accent-fg);
+}
+
+.vye-picker-key {
+  font-family: var(--vye-mono);
+}
+
+.vye-picker-match {
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+.vye-picker-title {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--vye-muted);
+  text-overflow: ellipsis;
+}
+
+.vye-picker-active .vye-picker-title {
+  color: inherit;
+  opacity: 0.8;
+}

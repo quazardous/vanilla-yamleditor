@@ -14,6 +14,7 @@
 import { addItem, addKey, commentAt, cssPath, deleteAt, isAliasAt, pathKey, renameKey, setValue, type ParsedYaml, type YamlPath } from './model'
 import { choicesOf, defaultFor, isSecret, namedKeys, schemaAt as schemaAtIn, typesOf, valueType, type JsonSchema, type JsonSchemaType } from './schema'
 import { decorationElement, type YamlDecoration } from './decorations'
+import { attachKeyPicker } from './key-picker'
 import { mergeSuggestions, schemaSuggestions, suggestSource, SuggestRequest, type SuggestionItem, type YamlSuggestion } from './suggestions'
 
 export interface TreeLabels {
@@ -268,12 +269,6 @@ export class TreeMode {
     const freeKeys = schema?.properties ? extra === true || typeof extra === 'object' || (listed && extra !== false) : extra !== false
     if (freeKeys) {
       const input = el('input', 'vye-new-key', { type: 'text', placeholder: this.ctx.labels.newKey, 'aria-label': this.ctx.labels.newKey, 'data-role': 'new-key' })
-      if (named.length) {
-        const list = el('datalist', 'vye-suggestions', { id: `vye-suggestions-${++datalistSeq}` })
-        list.replaceChildren(...named.map((n) => el('option', undefined, { value: n.key, label: n.title ? this.ctx.translate(n.title) : undefined })))
-        this.root.appendChild(list)
-        input.setAttribute('list', list.id)
-      }
       const btn = el('button', 'vye-add', { type: 'button', 'data-role': 'add-key' }, `+ ${this.ctx.labels.addKey}`)
       const add = () => {
         const key = input.value.trim()
@@ -282,8 +277,12 @@ export class TreeMode {
         this.add([...path, key], (t) => addKey(t, path, key, defaultFor(own, this.ctx.schema)))
       }
       btn.addEventListener('click', add)
+      // The names still absent, as a list shown on focus (before the Enter below: a chosen name is added)
+      const field = el('span', 'vye-new-key-field')
+      field.appendChild(input)
+      if (named.length) attachKeyPicker(input, field, named.map((n) => ({ key: n.key, title: n.title ? this.ctx.translate(n.title) : undefined })), add)
       input.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), add()))
-      row.append(input, btn)
+      row.append(field, btn)
     }
     return row
   }
